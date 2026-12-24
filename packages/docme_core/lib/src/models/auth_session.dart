@@ -51,10 +51,10 @@ class AuthSession {
 
   @override
   bool operator ==(Object other) =>
-      other is AuthSession && other.userId == userId;
+      other is AuthSession && other.userId == userId && other.token == token;
 
   @override
-  int get hashCode => userId.hashCode;
+  int get hashCode => Object.hash(userId, token);
 }
 
 /// Where the session is kept between launches.

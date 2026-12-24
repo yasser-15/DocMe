@@ -12,20 +12,15 @@ class AppointmentRepository {
     AuthSession session, {
     bool upcoming = false,
   }) async {
-    final result = await _api.get<Map<String, dynamic>>(
+    return _api.get<List<Map<String, dynamic>>>(
       '/api/appointments/',
       queryParams: upcoming ? {'upcoming': 'true'} : null,
       token: session.token,
-      mapper: (data) => data,
-    );
-
-    return result.when(
-      ok: (data) {
+      // Cast inside the mapper so a malformed item becomes an Err.
+      mapper: (data) {
         final results = data['results'] as List<dynamic>? ?? [];
-        final list = results.map((e) => e as Map<String, dynamic>).toList();
-        return Ok(list);
+        return results.map((e) => e as Map<String, dynamic>).toList();
       },
-      err: (failure) => Err(failure),
     );
   }
 }

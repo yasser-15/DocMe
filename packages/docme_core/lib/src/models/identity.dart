@@ -8,6 +8,8 @@ library;
 
 import 'package:characters/characters.dart';
 
+import 'row_parsing.dart';
+
 /// `profiles.role`.
 enum UserRole {
   patient,
@@ -77,7 +79,7 @@ class Profile {
   String get initials => Provider.initialsOf(fullName);
 
   static Profile fromRow(Map<String, dynamic> row) => Profile(
-    id: row['id']! as String,
+    id: readId(row, 'id'),
     role: UserRole.parse(row['role'] as String?),
     fullName: row['full_name']! as String,
     countryCode: (row['country_code']! as String).trim(),
@@ -85,10 +87,10 @@ class Profile {
     phone: row['phone'] as String?,
     city: row['city'] as String?,
     region: row['region'] as String?,
-    latitude: (row['latitude'] as num?)?.toDouble(),
-    longitude: (row['longitude'] as num?)?.toDouble(),
+    latitude: readNumOrNull(row, 'latitude')?.toDouble(),
+    longitude: readNumOrNull(row, 'longitude')?.toDouble(),
     avatarUrl: row['avatar_url'] as String?,
-    createdAt: row['created_at']! as DateTime,
+    createdAt: readDateTime(row, 'created_at'),
   );
 
   Profile copyWith({
@@ -132,7 +134,7 @@ class Specialty {
   final String? category;
 
   static Specialty fromRow(Map<String, dynamic> row) => Specialty(
-    id: row['id']! as String,
+    id: readId(row, 'id'),
     slug: row['slug']! as String,
     name: row['name']! as String,
     icon: row['icon'] as String?,
@@ -220,25 +222,25 @@ class Provider {
   static const _titles = {'dr', 'dr.', 'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.'};
 
   static Provider fromRow(Map<String, dynamic> row) => Provider(
-    id: row['id']! as String,
+    id: readId(row, 'id'),
     fullName: row['full_name']! as String,
     specialty: row['specialty_name'] as String?,
     specialtySlug: row['specialty_slug'] as String?,
     clinic: row['clinic'] as String?,
     bio: row['bio'] as String?,
     licenseNo: row['license_no'] as String?,
-    yearsExperience: (row['years_experience'] as num?)?.toInt() ?? 0,
+    yearsExperience: readNumOrNull(row, 'years_experience')?.toInt() ?? 0,
     languages:
         (row['languages'] as List?)?.cast<String>() ?? const <String>[],
     isVerified: row['is_verified'] as bool? ?? false,
     city: row['city'] as String?,
     region: row['region'] as String?,
-    latitude: (row['latitude'] as num?)?.toDouble(),
-    longitude: (row['longitude'] as num?)?.toDouble(),
-    averageRating: (row['average_rating'] as num?)?.toDouble(),
-    reviewCount: (row['review_count'] as num?)?.toInt() ?? 0,
-    distanceKm: (row['distance_km'] as num?)?.toDouble(),
-    fromPrice: row['from_price'] as num?,
+    latitude: readNumOrNull(row, 'latitude')?.toDouble(),
+    longitude: readNumOrNull(row, 'longitude')?.toDouble(),
+    averageRating: readNumOrNull(row, 'average_rating')?.toDouble(),
+    reviewCount: readNumOrNull(row, 'review_count')?.toInt() ?? 0,
+    distanceKm: readNumOrNull(row, 'distance_km')?.toDouble(),
+    fromPrice: readNumOrNull(row, 'from_price'),
     currency: row['currency'] as String?,
   );
 

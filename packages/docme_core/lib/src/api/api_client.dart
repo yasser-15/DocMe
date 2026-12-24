@@ -11,12 +11,13 @@ class ApiConfig {
     this.timeout = const Duration(seconds: 30),
   });
 
-  factory ApiConfig.fromEnvironment() {
+  /// `DOCME_API_BASE_URL` wins when set. Otherwise the development server on
+  /// [defaultHost], which the app picks per device: the Android emulator, for
+  /// one, reaches its host machine at `10.0.2.2` rather than `localhost`.
+  factory ApiConfig.fromEnvironment({String defaultHost = 'localhost'}) {
+    const baseUrl = String.fromEnvironment('DOCME_API_BASE_URL');
     return ApiConfig(
-      baseUrl: const String.fromEnvironment(
-        'DOCME_API_BASE_URL',
-        defaultValue: 'http://10.0.2.2:8000',
-      ),
+      baseUrl: baseUrl.isNotEmpty ? baseUrl : 'http://$defaultHost:8000',
       timeout: const Duration(
         seconds: int.fromEnvironment(
           'DOCME_API_TIMEOUT_SECONDS',
@@ -46,7 +47,7 @@ class ApiClient {
       'Accept': 'application/json',
     };
     if (token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer ';
+      headers['Authorization'] = 'Bearer $token';
     }
     return headers;
   }
@@ -55,18 +56,32 @@ class ApiClient {
     final base = _config.baseUrl.endsWith('/')
         ? _config.baseUrl.substring(0, _config.baseUrl.length - 1)
         : _config.baseUrl;
-    return Uri.parse(base + path).replace(queryParameters: queryParams);
+    final query = <String, List<String>>{
+      for (final MapEntry(:key, :value) in (queryParams ?? const {}).entries)
+        if (value is Iterable && value.isNotEmpty)
+          key: [for (final item in value) '$item']
+        else if (value != null && value is! Iterable)
+          key: ['$value'],
+    };
+    // An empty map would still append a bare '?'.
+    return Uri.parse(base + path)
+        .replace(queryParameters: query.isEmpty ? null : query);
   }
+
   Result<T> _handleResponse<T>(
     http.Response response,
-    T Function(Map<String, dynamic> data) mapper,
+    T Function(Map<String, dynamic> data)? mapper,
   ) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
-        final data = jsonDecode(response.body);
-        if (data is Map<String, dynamic>) {
-          return Ok(mapper(data));
+        if (mapper == null) {
+          return Ok(response.body as T);
         }
+        // 204, or a 200 with nothing in it: a success that carries no data.
+        if (response.body.trim().isEmpty) {
+          return Ok(mapper(<String, dynamic>{}));
+        }
+        final data = jsonDecode(response.body);
         if (data is List<dynamic>) {
           return Ok(mapper({'results': data}));
         }
@@ -74,19 +89,12 @@ class ApiClient {
       } catch (e) {
         return Err(DocMeFailure(
           kind: DocMeFailureKind.server,
-          message: 'Failed to parse response: ',
+          message: 'The server sent an unexpected response. '
+              'Please try again later.',
           cause: e,
         ));
       }
     }
-
-    String message = 'Request failed';
-    try {
-      final error = jsonDecode(response.body);
-      if (error is Map<String, dynamic>) {
-        message = error['detail'] ?? error['message'] ?? error['error'] ?? message;
-      }
-    } catch (_) {}
 
     final kind = response.statusCode == 401
         ? DocMeFailureKind.unauthorized
@@ -102,9 +110,82 @@ class ApiClient {
 
     return Err(DocMeFailure(
       kind: kind,
-      message: message,
+      message: _errorMessage(response, kind),
       code: response.statusCode.toString(),
     ));
+  }
+
+  /// The server's own explanation when it wrote one for the user, else a plain
+  /// fallback. A server fault describes internals, so its body is never used.
+  static String _errorMessage(http.Response response, DocMeFailureKind kind) {
+    if (kind == DocMeFailureKind.server) {
+      return 'The server had a problem. Please try again later.';
+    }
+    String? text;
+    try {
+      text = _errorText(jsonDecode(response.body));
+    } catch (_) {
+      // Not JSON, so nothing in it was written for the user.
+    }
+    return text ?? 'The request could not be completed.';
+  }
+
+  /// Flattens the shapes Django REST Framework uses for errors: a string, a list
+  /// of them, `{"detail": ...}`, or `{"field": ["problem", ...]}`.
+  static String? _errorText(Object? error) {
+    if (error is String) {
+      final text = error.trim();
+      return text.isEmpty ? null : text;
+    }
+    if (error is List) {
+      final lines = error.map(_errorText).nonNulls;
+      return lines.isEmpty ? null : lines.join('\n');
+    }
+    if (error is Map<String, dynamic>) {
+      for (final key in ['detail', 'message', 'error', 'non_field_errors']) {
+        final text = _errorText(error[key]);
+        if (text != null) return text;
+      }
+      final lines = <String>[];
+      for (final MapEntry(key: field, :value) in error.entries) {
+        final text = _errorText(value);
+        if (text != null) lines.add('${_fieldLabel(field)}: $text');
+      }
+      return lines.isEmpty ? null : lines.join('\n');
+    }
+    return null;
+  }
+
+  /// `full_name` -> `Full name`.
+  static String _fieldLabel(String field) {
+    final words = field.replaceAll('_', ' ').trim();
+    return words.isEmpty ? field : words[0].toUpperCase() + words.substring(1);
+  }
+
+  Future<Result<T>> _send<T>(
+    Future<http.Response> Function() request,
+    T Function(Map<String, dynamic>)? mapper,
+  ) async {
+    final http.Response response;
+    try {
+      response = await request().timeout(_config.timeout);
+    } catch (e) {
+      // Without a response, any Exception is a transport failure: a
+      // ClientException, a TimeoutException, or a dart:io one such as
+      // SocketException, which cannot be named here because this library also
+      // runs on the web. A FormatException (bad base URL) or an Error (body that
+      // cannot be encoded) means the request was never sendable.
+      final isNetwork = e is Exception && e is! FormatException;
+      return Err(DocMeFailure(
+        kind: isNetwork ? DocMeFailureKind.network : DocMeFailureKind.server,
+        message: isNetwork
+            ? 'Could not reach the server. '
+                'Check your connection and try again.'
+            : 'The request could not be sent.',
+        cause: e,
+      ));
+    }
+    return _handleResponse(response, mapper);
   }
 
   Future<Result<T>> get<T>(
@@ -112,50 +193,29 @@ class ApiClient {
     Map<String, dynamic>? queryParams,
     String? token,
     T Function(Map<String, dynamic>)? mapper,
-  }) async {
-    try {
-      final response = await _client
-          .get(_buildUri(path, queryParams), headers: await _headers(token: token))
-          .timeout(_config.timeout);
-      if (mapper != null) {
-        return _handleResponse(response, mapper);
-      }
-      return Ok(response.body as T);
-    } catch (e) {
-      return Err(DocMeFailure(
-        kind: DocMeFailureKind.server,
-        message: e.toString(),
-        cause: e,
-      ));
-    }
-  }
+  }) =>
+      _send(
+        () async => _client.get(
+          _buildUri(path, queryParams),
+          headers: await _headers(token: token),
+        ),
+        mapper,
+      );
 
   Future<Result<T>> post<T>(
     String path, {
     Map<String, dynamic>? body,
     String? token,
     T Function(Map<String, dynamic>)? mapper,
-  }) async {
-    try {
-      final response = await _client
-          .post(
-            _buildUri(path),
-            headers: await _headers(token: token),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(_config.timeout);
-      if (mapper != null) {
-        return _handleResponse(response, mapper);
-      }
-      return Ok(response.body as T);
-    } catch (e) {
-      return Err(DocMeFailure(
-        kind: DocMeFailureKind.server,
-        message: e.toString(),
-        cause: e,
-      ));
-    }
-  }
+  }) =>
+      _send(
+        () async => _client.post(
+          _buildUri(path),
+          headers: await _headers(token: token),
+          body: body != null ? jsonEncode(body) : null,
+        ),
+        mapper,
+      );
 
   void dispose() {
     _client.close();

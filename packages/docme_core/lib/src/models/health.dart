@@ -6,6 +6,8 @@
 /// the taps accumulate into [DoseLog] as adherence.
 library;
 
+import 'row_parsing.dart';
+
 /// An entry in the drug catalogue (`medications`).
 class Medication {
   const Medication({
@@ -32,12 +34,15 @@ class Medication {
   final String? strength;
   final String countryCode;
 
-  /// "Metformin 500mg tablet", preferring the brand when there is one.
+  /// "Metformin 500mg tablet", led by the brand when there is one:
+  /// "Glucophage Metformin 500mg tablet". The generic name always shows, so two
+  /// brands of the same drug are never mistaken for different medicines.
   String get label {
     final parts = [
       if (brandName != null && brandName!.isNotEmpty) brandName!,
       genericName,
       if (strength != null && strength!.isNotEmpty) strength!,
+      if (form != null && form!.isNotEmpty) form!,
     ];
     return parts.join(' ');
   }
@@ -47,7 +52,7 @@ class Medication {
       strength == null || strength!.isEmpty ? genericName : '$genericName $strength';
 
   static Medication fromRow(Map<String, dynamic> row) => Medication(
-    id: row['id']! as String,
+    id: readId(row, 'id'),
     genericName: row['generic_name']! as String,
     countryCode: (row['country_code']! as String).trim(),
     rxcui: row['rxcui'] as String?,
@@ -105,24 +110,25 @@ class Prescription {
   String get title => medication?.label ?? 'Medication';
 
   static Prescription fromRow(Map<String, dynamic> row) {
-    final medId = row['medication_id'] as String?;
+    final medId = readId(row, 'medication_id');
     return Prescription(
-      id: row['id']! as String,
-      patientId: row['patient_id']! as String,
-      providerId: row['provider_id']! as String,
-      medicationId: medId!,
+      id: readId(row, 'id'),
+      patientId: readId(row, 'patient_id'),
+      providerId: readId(row, 'provider_id'),
+      medicationId: medId,
       dosage: row['dosage']! as String,
       frequency: row['frequency']! as String,
-      refillsTotal: (row['refills_total'] as num?)?.toInt() ?? 0,
-      refillsUsed: (row['refills_used'] as num?)?.toInt() ?? 0,
+      refillsTotal: readNumOrNull(row, 'refills_total')?.toInt() ?? 0,
+      refillsUsed: readNumOrNull(row, 'refills_used')?.toInt() ?? 0,
       active: row['active'] as bool? ?? true,
-      createdAt: row['created_at']! as DateTime,
-      visitRecordId: row['visit_record_id'] as String?,
-      durationDays: (row['duration_days'] as num?)?.toInt(),
+      createdAt: readDateTime(row, 'created_at'),
+      visitRecordId: readIdOrNull(row, 'visit_record_id'),
+      durationDays: readNumOrNull(row, 'duration_days')?.toInt(),
       instructions: row['instructions'] as String?,
       medication: row['generic_name'] == null
           ? null
-          : Medication.fromRow(row),
+          // In the joined row `id` is the prescription's, not the medication's.
+          : Medication.fromRow({...row, 'id': medId}),
       providerName: row['provider_name'] as String?,
     );
   }
@@ -158,11 +164,16 @@ class MedicationSchedule {
   final bool reminderEnabled;
   final Prescription? prescription;
 
-  bool get isActive {
-    final now = DateTime.now().toUtc();
-    if (now.isBefore(startDate)) return false;
+  /// Whether today, in the device's local zone, is a dosing day. Both
+  /// [startDate] and [endDate] are inclusive.
+  bool get isActive => _isActiveOn(_dateOnly(DateTime.now()));
+
+  /// Compares calendar dates rather than instants, so [endDate] covers the whole
+  /// of its day. [date] is a [_dateOnly] value.
+  bool _isActiveOn(DateTime date) {
     final end = endDate;
-    return end == null || !now.isAfter(end);
+    return !date.isBefore(_dateOnly(startDate)) &&
+        (end == null || !date.isAfter(_dateOnly(end)));
   }
 
   int get dailyDoseCount => timesOfDay.length;
@@ -173,39 +184,52 @@ class MedicationSchedule {
   /// [from] defaults to now. Times are interpreted in the device's current local
   /// zone and returned in UTC, matching how they are stored.
   DateTime? nextDose({DateTime? from}) {
-    if (!reminderEnabled || !isActive) return null;
+    if (!reminderEnabled) return null;
 
-    final now = (from ?? DateTime.now()).toUtc();
-    // Check today and tomorrow. Checking two days covers every DST edge without
-    // a loop, and no legitimate schedule is further out than 24h.
+    final now = (from ?? DateTime.now()).toLocal();
+    final today = _dateOnly(now);
+    final start = _dateOnly(startDate);
+    final first = today.isBefore(start) ? start : today;
+    // The first dosing day and the one after it. If every dose on the first day
+    // has passed, the next one is on the following day.
     for (var dayOffset = 0; dayOffset <= 1; dayOffset++) {
-      final day = now.add(Duration(days: dayOffset));
+      final day = DateTime.utc(first.year, first.month, first.day + dayOffset);
+      if (!_isActiveOn(day)) return null;
+      DateTime? earliest;
       for (final hhmm in timesOfDay) {
         final parts = hhmm.split(':');
-        final candidate = DateTime.utc(
+        final candidate = DateTime(
           day.year,
           day.month,
           day.day,
           int.parse(parts[0]),
           int.parse(parts[1]),
         );
-        if (!candidate.isBefore(now)) return candidate;
+        if (candidate.isBefore(now)) continue;
+        if (earliest == null || candidate.isBefore(earliest)) {
+          earliest = candidate;
+        }
       }
+      if (earliest != null) return earliest.toUtc();
     }
     return null;
   }
 
   static MedicationSchedule fromRow(Map<String, dynamic> row) {
-    final start = row['start_date']! as DateTime;
+    final prescriptionId = readId(row, 'prescription_id');
+    final end = readDateTimeOrNull(row, 'end_date');
     return MedicationSchedule(
-      id: row['id']! as String,
-      prescriptionId: row['prescription_id']! as String,
-      patientId: row['patient_id']! as String,
+      id: readId(row, 'id'),
+      prescriptionId: prescriptionId,
+      patientId: readId(row, 'patient_id'),
       timesOfDay: _parseTimesOfDay(row['times_of_day']),
-      startDate: DateTime.utc(start.year, start.month, start.day),
-      endDate: _asDate(row['end_date']),
+      startDate: _dateOnly(readDateTime(row, 'start_date')),
+      endDate: end == null ? null : _dateOnly(end),
       reminderEnabled: row['reminder_enabled'] as bool? ?? true,
-      prescription: row['rx_dosage'] == null ? null : Prescription.fromRow(row),
+      prescription: row['rx_dosage'] == null
+          ? null
+          // In the joined row `id` is the schedule's, not the prescription's.
+          : Prescription.fromRow({...row, 'id': prescriptionId}),
     );
   }
 
@@ -247,10 +271,9 @@ class MedicationSchedule {
     return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
   }
 
-  static DateTime? _asDate(Object? value) {
-    if (value is! DateTime) return null;
-    return DateTime.utc(value.year, value.month, value.day);
-  }
+  /// The calendar date of [value] as midnight UTC, the shape of [startDate].
+  static DateTime _dateOnly(DateTime value) =>
+      DateTime.utc(value.year, value.month, value.day);
 }
 
 /// One scheduled dose, ready to render on the Today screen.
@@ -309,9 +332,9 @@ class DoseLog {
   bool get taken => !skipped;
 
   static DoseLog fromRow(Map<String, dynamic> row) => DoseLog(
-    id: row['id'] as String?,
-    scheduleId: row['schedule_id']! as String,
-    takenAt: row['taken_at']! as DateTime,
+    id: readIdOrNull(row, 'id'),
+    scheduleId: readId(row, 'schedule_id'),
+    takenAt: readDateTime(row, 'taken_at'),
     skipped: row['skipped'] as bool? ?? false,
     note: row['note'] as String?,
   );

@@ -13,23 +13,18 @@ class DiscoveryRepository {
     String? query,
     String? category,
   }) async {
-    final result = await _api.get<Map<String, dynamic>>(
+    return _api.get<List<Map<String, dynamic>>>(
       '/api/providers/',
       queryParams: {
         if (query != null && query.isNotEmpty) 'q': query,
         if (category != null && category.isNotEmpty) 'category': category,
       },
       token: session.token,
-      mapper: (data) => data,
-    );
-
-    return result.when(
-      ok: (data) {
+      // Cast inside the mapper so a malformed item becomes an Err.
+      mapper: (data) {
         final results = data['results'] as List<dynamic>? ?? data['providers'] as List<dynamic>? ?? [];
-        final list = results.map((e) => e as Map<String, dynamic>).toList();
-        return Ok(list);
+        return results.map((e) => e as Map<String, dynamic>).toList();
       },
-      err: (failure) => Err(failure),
     );
   }
 }

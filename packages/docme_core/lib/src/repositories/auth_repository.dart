@@ -26,74 +26,73 @@ class AuthRepository {
   Future<AuthSession?> restore() async {
     final stored = await _store.read();
     if (stored == null) return null;
-    _session = stored;
-    _changes.add(_session);
-    return _session;
+    _setSession(stored);
+    return stored;
   }
 
   Future<Result<AuthSession>> signIn({
     required String email,
     required String password,
-  }) async {
-    final result = await _api.post<Map<String, dynamic>>(
-      '/api/auth/login/',
-      body: {
-        'email': email,
-        'password': password,
-      },
-      mapper: (data) => data,
-    );
-
-    return result.when(
-      ok: (data) {
-        final session = AuthSession(
-          userId: data['user_id']?.toString() ?? '',
-          email: data['email']?.toString() ?? email,
-          token: data['token']?.toString() ?? data['access']?.toString() ?? '',
-          issuedAt: DateTime.now(),
-        );
-        _store.write(session);
-        _session = session;
-        _changes.add(session);
-        return Ok(session);
-      },
-      err: (failure) => Err(failure),
-    );
-  }
+  }) =>
+      _authenticate('/api/auth/login/', email, password);
 
   Future<Result<AuthSession>> signUp({
     required String email,
     required String password,
-  }) async {
-    final result = await _api.post<Map<String, dynamic>>(
-      '/api/auth/register/',
+  }) =>
+      _authenticate('/api/auth/register/', email, password);
+
+  Future<Result<AuthSession>> _authenticate(
+    String path,
+    String email,
+    String password,
+  ) async {
+    final result = await _api.post<AuthSession>(
+      path,
       body: {
         'email': email,
         'password': password,
       },
-      mapper: (data) => data,
+      mapper: (data) => AuthSession(
+        userId: data['user_id']?.toString() ?? '',
+        email: data['email']?.toString() ?? email,
+        token: data['token']?.toString() ?? data['access']?.toString() ?? '',
+        issuedAt: DateTime.now(),
+      ),
     );
-
-    return result.when(
-      ok: (data) {
-        final session = AuthSession(
-          userId: data['user_id']?.toString() ?? '',
-          email: data['email']?.toString() ?? email,
-          token: data['token']?.toString() ?? data['access']?.toString() ?? '',
-          issuedAt: DateTime.now(),
-        );
-        _store.write(session);
-        _session = session;
-        _changes.add(session);
-        return Ok(session);
-      },
-      err: (failure) => Err(failure),
-    );
+    if (result case Ok(value: final session)) {
+      if (session.token.isEmpty) {
+        return const Err(DocMeFailure(
+          kind: DocMeFailureKind.server,
+          message: 'The server did not complete the sign-in. '
+              'Please try again later.',
+        ));
+      }
+      try {
+        await _store.write(session);
+      } catch (e) {
+        return Err(DocMeFailure(
+          kind: DocMeFailureKind.server,
+          message: 'Your sign-in could not be saved on this device. '
+              'Please try again.',
+          cause: e,
+        ));
+      }
+      _setSession(session);
+    }
+    return result;
   }
 
   Future<void> signOut() async {
     await _store.clear();
-    _session = null;
-    _changes.add(null);
+    _setSession(null);
+  }
+
+  /// Closes [changes]. A call still in flight finishes without emitting.
+  Future<void> dispose() => _changes.close();
+
+  void _setSession(AuthSession? session) {
+    _session = session;
+    if (!_changes.isClosed) _changes.add(session);
   }
 }

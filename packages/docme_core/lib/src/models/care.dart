@@ -6,6 +6,7 @@
 library;
 
 import 'identity.dart';
+import 'row_parsing.dart';
 
 /// `services.visit_mode`.
 enum VisitMode {
@@ -129,12 +130,12 @@ class ServiceOffering {
   String get priceLabel => '$price $currency';
 
   static ServiceOffering fromRow(Map<String, dynamic> row) => ServiceOffering(
-    id: row['id']! as String,
-    providerId: row['provider_id']! as String,
+    id: readId(row, 'id'),
+    providerId: readId(row, 'provider_id'),
     name: row['name']! as String,
-    price: row['price']! as num,
+    price: readNum(row, 'price'),
     currency: (row['currency']! as String).trim(),
-    durationMin: (row['duration_min'] as num?)?.toInt() ?? 30,
+    durationMin: readNumOrNull(row, 'duration_min')?.toInt() ?? 30,
     visitMode: VisitMode.parse(row['visit_mode'] as String?),
     description: row['description'] as String?,
     isEmergency: row['is_emergency'] as bool? ?? false,
@@ -165,10 +166,10 @@ class AvailabilitySlot {
   bool get isOpen => status == 'open';
 
   static AvailabilitySlot fromRow(Map<String, dynamic> row) => AvailabilitySlot(
-    id: row['id']! as String,
-    providerId: row['provider_id']! as String,
-    startsAt: row['starts_at']! as DateTime,
-    endsAt: row['ends_at']! as DateTime,
+    id: readId(row, 'id'),
+    providerId: readId(row, 'provider_id'),
+    startsAt: readDateTime(row, 'starts_at'),
+    endsAt: readDateTime(row, 'ends_at'),
     status: row['status']! as String,
     recurrenceRule: row['recurrence_rule'] as String?,
   );
@@ -281,23 +282,23 @@ class Appointment {
   );
 
   static Appointment fromRow(Map<String, dynamic> row) => Appointment(
-    id: row['id']! as String,
-    patientId: row['patient_id']! as String,
-    providerId: row['provider_id']! as String,
+    id: readId(row, 'id'),
+    patientId: readId(row, 'patient_id'),
+    providerId: readId(row, 'provider_id'),
     status: AppointmentStatus.parse(row['status'] as String?),
     visitMode: VisitMode.parse(row['visit_mode'] as String?),
-    createdAt: row['created_at']! as DateTime,
-    serviceId: row['service_id'] as String?,
-    slotId: row['slot_id'] as String?,
+    createdAt: readDateTime(row, 'created_at'),
+    serviceId: readIdOrNull(row, 'service_id'),
+    slotId: readIdOrNull(row, 'slot_id'),
     reason: row['reason'] as String?,
     providerName: row['provider_name'] as String?,
     providerInitials: row['provider_initials'] as String?,
     specialtyName: row['specialty_name'] as String?,
     clinic: row['clinic'] as String?,
     serviceName: row['service_name'] as String?,
-    startsAt: row['starts_at'] as DateTime?,
-    endsAt: row['ends_at'] as DateTime?,
-    price: row['price'] as num?,
+    startsAt: readDateTimeOrNull(row, 'starts_at'),
+    endsAt: readDateTimeOrNull(row, 'ends_at'),
+    price: readNumOrNull(row, 'price'),
     currency: row['currency'] as String?,
   );
 }
@@ -337,15 +338,15 @@ class VisitRecord {
   bool get hasFollowUp => followUpAt != null;
 
   static VisitRecord fromRow(Map<String, dynamic> row) => VisitRecord(
-    id: row['id']! as String,
-    appointmentId: row['appointment_id']! as String,
-    providerId: row['provider_id']! as String,
-    patientId: row['patient_id']! as String,
-    createdAt: row['created_at']! as DateTime,
+    id: readId(row, 'id'),
+    appointmentId: readId(row, 'appointment_id'),
+    providerId: readId(row, 'provider_id'),
+    patientId: readId(row, 'patient_id'),
+    createdAt: readDateTime(row, 'created_at'),
     chiefComplaint: row['chief_complaint'] as String?,
     diagnosis: row['diagnosis'] as String?,
     notes: row['notes'] as String?,
-    followUpAt: row['follow_up_at'] as DateTime?,
+    followUpAt: readDateTimeOrNull(row, 'follow_up_at'),
     providerName: row['provider_name'] as String?,
     specialtyName: row['specialty_name'] as String?,
   );
@@ -376,15 +377,15 @@ class HealthRecordEntry {
   final DateTime? occurredAt;
 
   static HealthRecordEntry fromRow(Map<String, dynamic> row) => HealthRecordEntry(
-    id: row['id']! as String,
+    id: readId(row, 'id'),
     type: row['type']! as String,
     title: row['title']! as String,
     source: row['source']! as String,
-    createdAt: row['created_at']! as DateTime,
+    createdAt: readDateTime(row, 'created_at'),
     codeSystem: row['code_system'] as String?,
     code: row['code'] as String?,
     notes: row['notes'] as String?,
-    occurredAt: row['occurred_at'] as DateTime?,
+    occurredAt: readDateTimeOrNull(row, 'occurred_at'),
   );
 }
 
@@ -409,11 +410,11 @@ class Rating {
   final List<String> tags;
 
   static Rating fromRow(Map<String, dynamic> row) => Rating(
-    id: row['id']! as String,
-    appointmentId: row['appointment_id']! as String,
-    providerId: row['provider_id']! as String,
-    stars: (row['stars']! as num).toInt(),
-    createdAt: row['created_at']! as DateTime,
+    id: readId(row, 'id'),
+    appointmentId: readId(row, 'appointment_id'),
+    providerId: readId(row, 'provider_id'),
+    stars: readNum(row, 'stars').toInt(),
+    createdAt: readDateTime(row, 'created_at'),
     review: row['review'] as String?,
     tags: (row['tags'] as List?)?.cast<String>() ?? const <String>[],
   );

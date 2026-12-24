@@ -1,5 +1,5 @@
 name: docme_core
-description: \"DocMe domain layer - models, repositories, API client for Django backend.\"
+description: "DocMe domain layer - models, repositories, API client for Django backend."
 version: 0.1.0
 publish_to: 'none'
 
