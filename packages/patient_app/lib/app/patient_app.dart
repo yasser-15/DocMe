@@ -6,9 +6,7 @@ import 'home_shell.dart';
 /// Root widget.
 ///
 /// `CupertinoApp`, not `MaterialApp`: `liquid_glass_widgets` is Material-free
-/// by design. The `Navigator` is wrapped in `GlassNavigationShell`, which is
-/// what produces the iOS 26 gel-morph transition where the navigation capsule
-/// swells and cross-fades between routes.
+/// by design. The theme sets no brightness, so the app follows the device.
 class PatientApp extends StatelessWidget {
   const PatientApp({super.key});
 
@@ -17,11 +15,9 @@ class PatientApp extends StatelessWidget {
     return CupertinoApp(
       title: 'DocMe',
       debugShowCheckedModeBanner: false,
-      theme: const CupertinoThemeData(brightness: Brightness.dark),
       home: const HomeShell(),
-      builder: (context, child) => GlassNavigationShell(
-        child: child ?? const SizedBox.shrink(),
-      ),
+      builder: (context, child) =>
+          GlassNavigationShell(child: child ?? const SizedBox.shrink()),
     );
   }
 }

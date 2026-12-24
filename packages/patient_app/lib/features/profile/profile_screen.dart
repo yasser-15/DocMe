@@ -1,6 +1,11 @@
-import 'package:flutter/cupertino.dart';
+import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:flutter/cupertino.dart';
+
+import '../../app/not_available.dart';
+import '../../data/sample_data.dart';
+import '../records/health_platform.dart';
+import '../records/records_screen.dart';
 
 /// Identity, coverage, connected sources, and data controls.
 class ProfileScreen extends StatelessWidget {
@@ -8,95 +13,98 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+    final platform = healthPlatformName;
+
+    void Function() notYet(String title, String message) =>
+        () => showNotAvailable(context, title: title, message: message);
+
+    return DocMePage(
       children: [
         const _IdentityCard(),
-        const SizedBox(height: 26),
 
         const SectionHeader('Insurance'),
-        GlassGroupedSection(
+        ContentGroup(
           children: [
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.shield_fill, color: DocMeColors.mint),
-              title: const Text('HealthGuard Basic'),
-              subtitle: const Text('Renews 1 Oct · covers 4 specialists'),
-              trailing: GlassListTile.chevron,
-              onTap: () {}, // TODO(M5): manage subscription.
+            ContentTile(
+              icon: CupertinoIcons.shield_fill,
+              accent: DocMeAccent.primary,
+              title: 'HealthGuard Basic',
+              subtitle: 'Covers 4 specialists',
+              onTap: notYet(
+                'Plans can’t be managed yet',
+                'Contact HealthGuard to change your cover.',
+              ),
             ),
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.checkmark_shield_fill, color: DocMeColors.sky),
-              title: const Text('Check provider coverage'),
-              subtitle: const Text('Is this doctor covered by my plan?'),
-              trailing: GlassListTile.chevron,
-              onTap: () {}, // TODO(M5): coverage lookup.
+            ContentTile(
+              icon: CupertinoIcons.checkmark_shield_fill,
+              accent: DocMeAccent.info,
+              title: 'Check provider coverage',
+              subtitle: 'Is this doctor covered by my plan?',
+              onTap: notYet(
+                'Coverage check isn’t available yet',
+                'Ask the clinic or your insurer before booking.',
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 26),
 
-        const SectionHeader('Connected sources'),
-        GlassGroupedSection(
-          children: [
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.heart_fill, color: DocMeColors.coral),
-              title: const Text('Apple Health'),
-              subtitle: const Text('Not connected'),
-              trailing: const Text(
-                'Connect',
-                style: TextStyle(fontSize: 14, color: DocMeColors.mint),
+        if (platform != null) ...[
+          const SectionHeader('Connected sources'),
+          ContentGroup(
+            children: [
+              ContentTile(
+                icon: CupertinoIcons.heart_fill,
+                accent: DocMeAccent.emergency,
+                title: platform,
+                subtitle: 'Not connected',
+                onTap: () => showSyncNotAvailable(context, platform),
               ),
-              onTap: () {}, // TODO(M4).
-            ),
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.waveform_path_ecg, color: DocMeColors.sky),
-              title: const Text('Health Connect'),
-              subtitle: const Text('Not connected'),
-              trailing: const Text(
-                'Connect',
-                style: TextStyle(fontSize: 14, color: DocMeColors.mint),
-              ),
-              onTap: () {}, // TODO(M4).
-            ),
-          ],
-        ),
-        const SizedBox(height: 26),
+            ],
+          ),
+        ],
 
         const SectionHeader('Your data'),
-        GlassGroupedSection(
+        ContentGroup(
           children: [
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.arrow_down_doc, color: DocMeColors.violet),
-              title: const Text('Export health records'),
-              subtitle: const Text('FHIR-style JSON or PDF'),
-              trailing: GlassListTile.chevron,
-              onTap: () {}, // TODO(M5).
+            ContentTile(
+              icon: CupertinoIcons.arrow_down_doc_fill,
+              accent: DocMeAccent.neutral,
+              title: 'Export health records',
+              subtitle: 'JSON or PDF',
+              onTap: notYet(
+                'Export isn’t available yet',
+                'You’ll be able to download your records here.',
+              ),
             ),
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.hand_raised_fill, color: DocMeColors.amber),
-              title: const Text('Sharing & consent'),
-              subtitle: const Text('Control what clinicians can see'),
-              trailing: GlassListTile.chevron,
-              onTap: () {}, // TODO(M5).
+            ContentTile(
+              icon: CupertinoIcons.hand_raised_fill,
+              accent: DocMeAccent.medication,
+              title: 'Sharing and consent',
+              subtitle: 'Control what clinicians can see',
+              onTap: notYet(
+                'Sharing controls aren’t available yet',
+                'You’ll choose what each clinician can see here.',
+              ),
             ),
-            GlassListTile(
-              leading: const Icon(CupertinoIcons.globe, color: DocMeColors.inkDarkMuted),
-              title: const Text('Region & language'),
-              subtitle: const Text('Kampala, Uganda · English'),
-              trailing: GlassListTile.chevron,
-              onTap: () {}, // TODO(M5): drives the country adapter.
+            ContentTile(
+              icon: CupertinoIcons.globe,
+              accent: DocMeAccent.info,
+              title: 'Region and language',
+              subtitle: 'Kampala, Uganda. English',
+              onTap: notYet(
+                'Region can’t be changed yet',
+                'DocMe is only available in English for now.',
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 26),
-
-        Center(
-          child: GlassButton(
-            icon: const Icon(CupertinoIcons.person_crop_circle, size: 17),
-            label: 'Sign out',
-            width: 190,
-            height: 46,
-            onTap: () {}, // TODO(M2): auth.
+        const SizedBox(height: 24),
+        DocMeButton.quiet(
+          context,
+          label: 'Sign out',
+          onTap: notYet(
+            'You’re not signed in',
+            'Accounts aren’t available yet, so there’s nothing to sign out of.',
           ),
         ),
       ],
@@ -109,52 +117,36 @@ class _IdentityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = DocMeTokens.of(context);
     return ContentCard(
-      padding: const EdgeInsets.all(20),
       child: Row(
+        spacing: 16,
         children: [
-          Container(
-            width: 58,
-            height: 58,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  DocMeColors.mint.withValues(alpha: 0.5),
-                  DocMeColors.sky.withValues(alpha: 0.35),
-                ],
-              ),
-            ),
-            child: const Text(
-              'JK',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-            ),
+          InitialsAvatar(
+            initials: Provider.initialsOf(SampleData.patientName),
+            accent: DocMeAccent.primary,
+            size: 60,
           ),
-          const SizedBox(width: 16),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 3,
               children: [
                 Text(
-                  'Joseph Kato',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  SampleData.patientName,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.6,
+                    color: tokens.ink,
+                  ),
                 ),
-                SizedBox(height: 3),
                 Text(
-                  'Patient · since March 2025',
-                  style: TextStyle(fontSize: 12.5, color: DocMeColors.inkDarkMuted),
+                  'Patient since March 2025',
+                  style: TextStyle(fontSize: 14, color: tokens.inkMuted),
                 ),
               ],
             ),
-          ),
-          // GlassIconButton takes `onPressed`.
-          GlassIconButton(
-            icon: const Icon(CupertinoIcons.pencil, size: 17),
-            onPressed: () {}, // TODO(M2).
-            semanticLabel: 'Edit profile',
           ),
         ],
       ),

@@ -1,241 +1,263 @@
-import 'package:flutter/cupertino.dart';
 import 'package:docme_ui/docme_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:intl/intl.dart';
 
-import 'widgets/adherence_ring.dart';
+import '../../app/formats.dart';
+import '../../app/home_shell.dart';
+import '../../app/not_available.dart';
+import '../../data/dose_controller.dart';
+import '../../data/sample_data.dart';
+import 'widgets/adherence_cards.dart';
+import 'widgets/dose_log_sheet.dart';
 import 'widgets/next_dose_card.dart';
 
-/// The Today dashboard.
-///
-/// This is the app's centre of gravity: what is happening next, what the user
-/// must take next, and how well they are complying.
+/// The Today dashboard: what to take next, what is happening next, and how
+/// well the user is keeping up.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.doses, required this.onOpenTab});
+
+  final DoseController doses;
+  final ValueChanged<AppTab> onOpenTab;
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      // GlassScaffold already inserts top padding for the app bar; these only
-      // handle horizontal rhythm and the gap above the first card.
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+    return DocMePage(
+      maxWidth: DocMeLayout.maxContentWidth,
       children: [
-        const _Greeting(),
-        const SizedBox(height: 22),
+        ListenableBuilder(listenable: doses, builder: (_, _) => _content()),
+      ],
+    );
+  }
 
-        // Hero surface — the one place premium quality is spent here.
-        const NextDoseCard(),
-        const SizedBox(height: 16),
+  Widget _content() {
+    final primary = [
+      NextDoseCard(doses: doses),
+      Builder(
+        builder: (context) => _QuickActions(
+          onLogDose: () => showDoseLog(context, doses),
+          onOpenTab: onOpenTab,
+        ),
+      ),
+    ];
+    final secondary = [
+      AdherenceCards(doses: doses),
+      _AppointmentCard(now: doses.now),
+      const _EmergencyCard(),
+    ];
 
-        const _NextAppointmentCard(),
-        const SizedBox(height: 26),
+    Widget column(List<Widget> children) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: children,
+    );
 
-        const SectionHeader('Adherence'),
-        const _AdherencePanel(),
-        const SizedBox(height: 26),
-
-        const SectionHeader('Quick actions'),
-        const _QuickActions(),
-        const SizedBox(height: 26),
-
-        const _EmergencyCard(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 20,
+      children: [
+        _Greeting(now: doses.now),
+        LayoutBuilder(
+          builder: (context, constraints) =>
+              constraints.maxWidth < DocMeLayout.twoColumnBreakpoint
+              ? column([...primary, ...secondary])
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    Expanded(child: column(primary)),
+                    Expanded(child: column(secondary)),
+                  ],
+                ),
+        ),
       ],
     );
   }
 }
 
 class _Greeting extends StatelessWidget {
-  const _Greeting();
+  const _Greeting({required this.now});
+
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    const hour = 0; // TODO(M2): bind to real clock once auth/profile exists.
-    final greeting = hour < 12
-        ? 'Good morning'
-        : hour < 18
-        ? 'Good afternoon'
-        : 'Good evening';
+    final tokens = DocMeTokens.of(context);
+    final greeting = switch (now.hour) {
+      >= 5 && < 12 => 'Good morning',
+      >= 12 && < 18 => 'Good afternoon',
+      _ => 'Good evening',
+    };
+    final firstName = SampleData.patientName.split(' ').first;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
       children: [
         Text(
-          greeting,
-          style: const TextStyle(
-            fontSize: 27,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.7,
-          ),
+          DateFormat('EEEE, d MMMM').format(now),
+          style: TextStyle(fontSize: 15, color: tokens.inkMuted),
         ),
-        const SizedBox(height: 3),
-        const Text(
-          'Tuesday, 15 September',
-          style: TextStyle(fontSize: 14, color: DocMeColors.inkDarkMuted),
-        ),
-      ],
-    );
-  }
-}
-
-class _NextAppointmentCard extends StatelessWidget {
-  const _NextAppointmentCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return ContentCard(
-      accent: DocMeAccent.info,
-      onTap: () {}, // TODO(M2): push provider detail route.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'NEXT APPOINTMENT',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.9,
-                    color: DocMeColors.inkDarkMuted,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: DocMeColors.sky.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'Confirmed',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: DocMeColors.sky,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Dr. Amara Osei',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Cardiology · St. Mary’s Clinic',
-            style: TextStyle(fontSize: 13.5, color: DocMeColors.inkDarkMuted),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              const Icon(
-                CupertinoIcons.clock,
-                size: 15,
-                color: DocMeColors.mint,
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                '10:30 · Today',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 16),
-              const Icon(
-                CupertinoIcons.location,
-                size: 15,
-                color: DocMeColors.mint,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'Room 402',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: DocMeColors.inkDark.withValues(alpha: 0.75),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AdherencePanel extends StatelessWidget {
-  const _AdherencePanel();
-
-  @override
-  Widget build(BuildContext context) {
-    return ContentCard(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          const SizedBox(
-            width: 82,
-            height: 82,
-            child: AdherenceRing(value: 0.92),
-          ),
-          const SizedBox(width: 22),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                MetricTile(label: 'Doses taken', value: '138'),
-                SizedBox(height: 14),
-                MetricTile(
-                  label: 'On-time streak',
-                  value: '11 d',
-                  accent: DocMeAccent.medication,
-                ),
-              ],
+        Semantics(
+          header: true,
+          child: Text(
+            '$greeting, $firstName',
+            style: TextStyle(
+              fontSize: 32,
+              height: 1.1,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -1.2,
+              color: tokens.ink,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
 class _QuickActions extends StatelessWidget {
-  const _QuickActions();
+  const _QuickActions({required this.onLogDose, required this.onOpenTab});
+
+  final VoidCallback onLogDose;
+  final ValueChanged<AppTab> onOpenTab;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = DocMeTokens.of(context);
+
+    Widget action(IconData icon, String label, VoidCallback onTap) => Expanded(
+      child: Pressable(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            spacing: 8,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: tokens.action,
+                ),
+                child: Icon(icon, size: 24, color: tokens.onAction),
+              ),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // GlassIconButton on the page platter — NOT inside a ContentCard, to
-        // avoid nested refraction.
-        _action(CupertinoIcons.capsule_fill, 'Log dose', DocMeAccent.medication),
-        _action(CupertinoIcons.book_fill, 'Records', DocMeAccent.primary),
-        _action(CupertinoIcons.chat_bubble_2_fill, 'Message', DocMeAccent.info),
+        action(CupertinoIcons.capsule_fill, 'Log dose', onLogDose),
+        action(
+          CupertinoIcons.search,
+          'Find care',
+          () => onOpenTab(AppTab.discover),
+        ),
+        action(
+          CupertinoIcons.doc_text_fill,
+          'My records',
+          () => onOpenTab(AppTab.records),
+        ),
       ],
     );
   }
+}
 
-  Widget _action(IconData icon, String label, DocMeAccent accent) {
-    return Expanded(
-      child: Column(
+class _AppointmentCard extends StatelessWidget {
+  const _AppointmentCard({required this.now});
+
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = DocMeTokens.of(context);
+    final appointment = SampleData.nextAppointment(now);
+    final start = appointment.startsAt!.toLocal();
+
+    return ContentCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
         children: [
-          GlassIconButton(
-            icon: Icon(icon, size: 22, color: accent.color),
-            onPressed: () {}, // TODO(M2)
-            size: 56,
+          Container(
+            constraints: const BoxConstraints(minWidth: 60),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(
+              color: tokens.surfaceMuted,
+              borderRadius: const BorderRadius.all(Radius.circular(16)),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  DateFormat('MMM').format(start),
+                  style: TextStyle(fontSize: 13, color: tokens.inkMuted),
+                ),
+                Text(
+                  '${start.day}',
+                  style: TextStyle(
+                    fontSize: 28,
+                    height: 1.15,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -1,
+                    color: tokens.ink,
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: DocMeColors.inkDarkMuted,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 3,
+              children: [
+                Text(
+                  appointment.providerName!,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3,
+                    color: tokens.ink,
+                  ),
+                ),
+                Text(
+                  appointment.subtitle,
+                  style: TextStyle(fontSize: 14, color: tokens.inkMuted),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${DateFormat.EEEE().format(start)}, '
+                      '${formatTime(context, start)}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    StatusBadge(
+                      appointment.status.label,
+                      accent: DocMeAccent.primary,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -249,48 +271,48 @@ class _EmergencyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = DocMeTokens.of(context);
     return ContentCard(
-      accent: DocMeAccent.emergency,
-      onTap: () {}, // TODO(M2): dispatch request flow.
+      // Someone may tap this in a real emergency, so say clearly that nobody
+      // is coming and what to do instead.
+      onTap: () => showNotAvailable(
+        context,
+        title: 'No request was sent',
+        message:
+            'Home visits can’t be requested in the app yet. If this is an '
+            'emergency, call your local emergency number now.',
+      ),
       child: Row(
+        spacing: 14,
         children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: DocMeColors.coral.withValues(alpha: 0.18),
-            ),
-            child: const Icon(
-              CupertinoIcons.bolt_fill,
-              color: DocMeColors.coral,
-              size: 22,
-            ),
+          const AccentIcon(
+            icon: CupertinoIcons.bolt_fill,
+            accent: DocMeAccent.emergency,
           ),
-          const SizedBox(width: 16),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
               children: [
                 Text(
                   'Emergency home visit',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.ink,
+                  ),
                 ),
-                SizedBox(height: 3),
                 Text(
                   'Request a provider to come to you',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: DocMeColors.inkDarkMuted,
-                  ),
+                  style: TextStyle(fontSize: 14, color: tokens.inkMuted),
                 ),
               ],
             ),
           ),
-          const Icon(
-            CupertinoIcons.chevron_right,
-            size: 18,
-            color: DocMeColors.inkDarkMuted,
+          Icon(
+            CupertinoIcons.chevron_forward,
+            size: 16,
+            color: tokens.inkMuted,
           ),
         ],
       ),

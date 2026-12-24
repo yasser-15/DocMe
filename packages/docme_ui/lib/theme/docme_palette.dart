@@ -1,70 +1,130 @@
 import 'package:flutter/cupertino.dart';
 
-/// DocMe brand palette.
+/// Accent role, used consistently for urgency and category cues.
 ///
-/// The backdrop is deliberately deep and saturated: refractive glass only
-/// reads as "glass" when there is rich colour behind it to bend. Light pastel
-/// backgrounds make refraction invisible.
-abstract final class DocMeColors {
-  /// App backdrop, dark. Order is top-left -> bottom-right.
-  static const backdropDark = <Color>[
-    Color(0xFF070B1F),
-    Color(0xFF141033),
-    Color(0xFF062028),
-    Color(0xFF0B0718),
-  ];
-
-  /// App backdrop, light.
-  static const backdropLight = <Color>[
-    Color(0xFFDCE7FF),
-    Color(0xFFEADFFF),
-    Color(0xFFD7F2F4),
-    Color(0xFFF3E8FF),
-  ];
-
-  /// Primary accent — clinical, calm, trustworthy.
-  static const mint = Color(0xFF4FE3C1);
-  static const mintDeep = Color(0xFF17B39A);
-
-  /// Medication / adherence accent.
-  static const amber = Color(0xFFFFB020);
-
-  /// Emergency + destructive.
-  static const coral = Color(0xFFFF5C7A);
-
-  /// Secondary categorical accent for specialties and tags.
-  static const violet = Color(0xFF9B8CFF);
-  static const sky = Color(0xFF62B8FF);
-
-  /// On-surface text, dark theme.
-  static const inkDark = Color(0xFFF4F6FF);
-  static const inkDarkMuted = Color(0xFFA8B0CE);
-
-  /// On-surface text, light theme.
-  static const inkLight = Color(0xFF131735);
-  static const inkLightMuted = Color(0xFF5A6083);
-
-  /// Hairline border shared by every surface in the app.
-  static const hairlineDark = Color(0x24FFFFFF);
-  static const hairlineLight = Color(0x1A0B1030);
-}
-
-/// Accent role → colour, used consistently for urgency and category cues.
+/// Resolve to a colour with [DocMeTokens.accent]; the readable shade differs
+/// between light and dark.
 enum DocMeAccent { primary, medication, emergency, info, neutral }
 
-extension DocMeAccentColor on DocMeAccent {
-  Color get color {
-    switch (this) {
-      case DocMeAccent.primary:
-        return DocMeColors.mint;
-      case DocMeAccent.medication:
-        return DocMeColors.amber;
-      case DocMeAccent.emergency:
-        return DocMeColors.coral;
-      case DocMeAccent.info:
-        return DocMeColors.sky;
-      case DocMeAccent.neutral:
-        return DocMeColors.violet;
-    }
-  }
+/// Every colour the app paints, for one brightness.
+///
+/// `test/contrast_test.dart` holds these to WCAG AA (4.5:1), so a palette tweak
+/// that makes text unreadable fails the build.
+@immutable
+class DocMeTokens {
+  const DocMeTokens._({
+    required this.brightness,
+    required this.canvas,
+    required this.canvasGlow,
+    required this.surface,
+    required this.surfaceMuted,
+    required this.ink,
+    required this.inkMuted,
+    required this.hairline,
+    required this.action,
+    required this.onAction,
+    required this._primary,
+    required this._medication,
+    required this._emergency,
+    required this._info,
+    required this._neutral,
+  });
+
+  /// The palette for the brightness the app is actually rendering in.
+  ///
+  /// Goes through [CupertinoTheme] rather than reading the platform setting
+  /// directly. Mixing the two is what once put white text on white cards: the
+  /// theme was pinned to dark while the surfaces followed the device.
+  static DocMeTokens of(BuildContext context) =>
+      CupertinoTheme.brightnessOf(context) == Brightness.dark ? dark : light;
+
+  static const light = DocMeTokens._(
+    brightness: Brightness.light,
+    canvas: Color(0xFFEFF2EE),
+    canvasGlow: Color(0xFFCFEFD2),
+    surface: Color(0xFFFFFFFF),
+    surfaceMuted: Color(0xFFF1F4F0),
+    ink: Color(0xFF10150F),
+    inkMuted: Color(0xFF566058),
+    hairline: Color(0x14101510),
+    action: Color(0xFF10150F),
+    onAction: Color(0xFFFFFFFF),
+    primary: Color(0xFF17693B),
+    medication: Color(0xFF994009),
+    emergency: Color(0xFFB3223A),
+    info: Color(0xFF2450C4),
+    neutral: Color(0xFF6140BE),
+  );
+
+  static const dark = DocMeTokens._(
+    brightness: Brightness.dark,
+    canvas: Color(0xFF0B0E0C),
+    canvasGlow: Color(0xFF17301F),
+    surface: Color(0xFF171C19),
+    surfaceMuted: Color(0xFF222925),
+    ink: Color(0xFFF2F6F2),
+    inkMuted: Color(0xFF9DA8A0),
+    hairline: Color(0x17FFFFFF),
+    action: Color(0xFFC8F24E),
+    onAction: Color(0xFF10150F),
+    primary: Color(0xFF8FE39B),
+    medication: Color(0xFFFFB680),
+    emergency: Color(0xFFFF949F),
+    info: Color(0xFF9CBBFF),
+    neutral: Color(0xFFC3B0FF),
+  );
+
+  final Brightness brightness;
+
+  /// Page background, and the soft glow at its top edge.
+  final Color canvas;
+  final Color canvasGlow;
+
+  /// Cards, and the quieter fill used inside them.
+  final Color surface;
+  final Color surfaceMuted;
+
+  final Color ink;
+  final Color inkMuted;
+  final Color hairline;
+
+  /// Primary buttons and selected chips.
+  final Color action;
+  final Color onAction;
+
+  final Color _primary;
+  final Color _medication;
+  final Color _emergency;
+  final Color _info;
+  final Color _neutral;
+
+  Color accent(DocMeAccent role) => switch (role) {
+    DocMeAccent.primary => _primary,
+    DocMeAccent.medication => _medication,
+    DocMeAccent.emergency => _emergency,
+    DocMeAccent.info => _info,
+    DocMeAccent.neutral => _neutral,
+  };
+
+  /// Opaque tint of an accent, for the fill behind an accent icon or label.
+  Color accentFill(DocMeAccent role) => Color.alphaBlend(
+    accent(role).withValues(alpha: brightness == Brightness.dark ? 0.16 : 0.10),
+    surface,
+  );
+}
+
+/// The sunrise gradient behind the next-dose card.
+///
+/// The same in light and dark mode: it is the one loud surface in the app, so
+/// it carries its own ink instead of using the theme's.
+abstract final class DocMeSunrise {
+  static const sky = Color(0xFFC3B6F5);
+  static const haze = Color(0xFFFFC9AE);
+  static const ember = Color(0xFFFF8A4C);
+  static const sun = Color(0xFFFFC65C);
+
+  static const colors = [sky, haze, ember, sun];
+
+  static const ink = Color(0xFF1E1026);
+  static const onInk = Color(0xFFFFFFFF);
 }

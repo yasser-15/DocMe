@@ -17,8 +17,12 @@ Widget _host(Widget child) => CupertinoApp(
 void main() {
   group('DocMeAccent', () {
     test('exposes a distinct colour per accent', () {
-      final colours = DocMeAccent.values.map((a) => a.color.toARGB32()).toSet();
-      expect(colours.length, DocMeAccent.values.length);
+      for (final tokens in [DocMeTokens.light, DocMeTokens.dark]) {
+        final colours = DocMeAccent.values
+            .map((a) => tokens.accent(a).toARGB32())
+            .toSet();
+        expect(colours.length, DocMeAccent.values.length);
+      }
     });
   });
 
@@ -89,8 +93,8 @@ void main() {
           ),
         ),
       );
-      expect(find.text('NEAR YOU'), findsOneWidget);
-      expect(find.text('CONDITIONS · 3'), findsOneWidget);
+      expect(find.text('Near you'), findsOneWidget);
+      expect(find.text('Conditions · 3'), findsOneWidget);
       expect(find.text('12 results'), findsOneWidget);
     });
   });

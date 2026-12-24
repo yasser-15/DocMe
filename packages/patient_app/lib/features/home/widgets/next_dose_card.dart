@@ -1,90 +1,125 @@
-import 'package:flutter/cupertino.dart';
+import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:flutter/cupertino.dart';
 
-/// Hero surface: the next medication dose.
+import '../../../app/formats.dart';
+import '../../../data/dose_controller.dart';
+import 'day_arc.dart';
+
+/// Hero surface: the next medication dose, on a sunrise that moves across the
+/// card as the day goes by.
 ///
-/// This is the one card on the Today screen that earns refractive glass —
-/// it is the single most important thing on the page. Everything else stays
-/// opaque per the iOS 26 material rule.
-///
-/// Only content goes inside; no `GlassButton`/`GlassSwitch`/`GlassSlider`
-/// (that would be glass nested in glass).
+/// A plain gradient, not glass: this sits in a scrolling list.
 class NextDoseCard extends StatelessWidget {
-  const NextDoseCard({super.key});
+  const NextDoseCard({super.key, required this.doses});
+
+  final DoseController doses;
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      // premium is the correct tier for a static hero surface. Never place a
-      // premium surface inside a scrolling viewport that repaints often —
-      // GlassScaffold promotes bars for exactly this reason.
-      quality: GlassQuality.premium,
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final now = doses.now;
+    final next = doses.next;
+    final last = doses.lastLogged;
+    final dayFraction = (now.hour * 60 + now.minute) / (24 * 60);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(28)),
+        gradient: RadialGradient(
+          center: Alignment(dayFraction * 2 - 1, 1.5),
+          radius: 1.5,
+          colors: DocMeSunrise.colors.reversed.toList(),
+          stops: const [0.15, 0.42, 0.68, 1],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: DocMeSunrise.ink),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 4,
+              if (next == null)
+                const _Heading(
+                  eyebrow: 'Today',
+                  title: 'All doses logged',
+                  detail: 'Your next dose is tomorrow morning.',
+                )
+              else
+                _Heading(
+                  eyebrow: formatDue(next.dueAt, now),
+                  title: next.medicationLabel,
+                  detail: next.dosageLabel,
                 ),
-                decoration: BoxDecoration(
-                  color: DocMeColors.amber.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'NEXT DOSE · IN 42 MIN',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                    color: DocMeColors.amber,
-                  ),
-                ),
-              ),
+              const SizedBox(height: 12),
+              DayArc(doses: doses.doses, now: now),
+              const SizedBox(height: 16),
+              if (next != null) _actions(next),
+              if (last != null) _undo(last),
             ],
           ),
-          const SizedBox(height: 16),
-          const Text(
-            'Metformin',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.6,
+        ),
+      ),
+    );
+  }
+
+  Widget _actions(ScheduledDose next) => Row(
+    spacing: 10,
+    children: [
+      Expanded(
+        flex: 3,
+        child: DocMeButton(
+          label: 'Taken',
+          icon: CupertinoIcons.checkmark_alt,
+          background: DocMeSunrise.ink,
+          foreground: DocMeSunrise.onInk,
+          onTap: () => doses.log(next, skipped: false),
+        ),
+      ),
+      Expanded(
+        flex: 2,
+        child: DocMeButton(
+          label: 'Skip',
+          background: const Color(0x8CFFFFFF),
+          foreground: DocMeSunrise.ink,
+          onTap: () => doses.log(next, skipped: true),
+        ),
+      ),
+    ],
+  );
+
+  Widget _undo(ScheduledDose last) {
+    final verb = last.isTaken ? 'taken' : 'skipped';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                '${last.medicationLabel} $verb',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  color: DocMeSunrise.ink,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 3),
-          const Text(
-            '500 mg · 1 tablet · with food',
-            style: TextStyle(fontSize: 13.5, color: DocMeColors.inkDarkMuted),
-          ),
-          const SizedBox(height: 3),
-          const Text(
-            'Prescribed by Dr. Amara Osei',
-            style: TextStyle(fontSize: 12, color: DocMeColors.inkDarkMuted),
-          ),
-          const SizedBox(height: 20),
-          const Row(
-            children: [
-              Expanded(
-                child: _DoseAction(
-                  label: 'Taken',
-                  icon: CupertinoIcons.checkmark_alt,
-                  accent: DocMeColors.mint,
+          Pressable(
+            onTap: () => doses.clear(last),
+            semanticLabel: 'Undo, ${last.medicationLabel} $verb',
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              child: Text(
+                'Undo',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: DocMeSunrise.ink,
                 ),
               ),
-              SizedBox(width: 12),
-              Expanded(
-                child: _DoseAction(
-                  label: 'Skip',
-                  icon: CupertinoIcons.forward_end_alt,
-                  accent: DocMeColors.inkDarkMuted,
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
@@ -92,49 +127,46 @@ class NextDoseCard extends StatelessWidget {
   }
 }
 
-/// Plain (non-refractive) button styled to sit inside the glass hero card.
-///
-/// Deliberately not `GlassButton`: putting a refractive control inside a
-/// refractive card double-refracts, distorts, and clips the press animation.
-class _DoseAction extends StatelessWidget {
-  const _DoseAction({
-    required this.label,
-    required this.icon,
-    required this.accent,
+class _Heading extends StatelessWidget {
+  const _Heading({
+    required this.eyebrow,
+    required this.title,
+    required this.detail,
   });
 
-  final String label;
-  final IconData icon;
-  final Color accent;
+  final String eyebrow;
+  final String title;
+  final String detail;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {}, // TODO(M3): write medication_logs row.
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13),
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: accent.withValues(alpha: 0.32), width: 0.8),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(
+          eyebrow,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: DocMeSunrise.ink,
+          ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 17, color: accent),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: accent,
-              ),
-            ),
-          ],
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 30,
+            height: 1.1,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -1.1,
+            color: DocMeSunrise.ink,
+          ),
         ),
-      ),
+        Text(
+          detail,
+          style: const TextStyle(fontSize: 15, color: DocMeSunrise.ink),
+        ),
+      ],
     );
   }
 }

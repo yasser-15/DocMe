@@ -1,179 +1,173 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:async';
+
 import 'package:docme_ui/docme_ui.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../data/dose_controller.dart';
 import '../features/discover/discover_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/notifications/notifications_sheet.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/records/records_screen.dart';
+import 'nav_rail.dart';
 
-/// Root navigation shell.
+enum AppTab {
+  today('Today', CupertinoIcons.house, CupertinoIcons.house_fill),
+  discover(
+    'Discover',
+    CupertinoIcons.search,
+    CupertinoIcons.search_circle_fill,
+  ),
+  records(
+    'Records',
+    CupertinoIcons.square_list,
+    CupertinoIcons.square_list_fill,
+  ),
+  profile('Profile', CupertinoIcons.person, CupertinoIcons.person_fill);
+
+  const AppTab(this.label, this.icon, this.activeIcon);
+
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+}
+
+/// Root navigation shell: glass app bar, and a tab bar that becomes a side rail
+/// when there is room for one.
 ///
-/// One `GlassScaffold` owns the chrome for the whole app: glass app bar, glass
-/// tab bar, and the gradient backdrop. Tab bodies are swapped in an
-/// `IndexedStack` so scroll position and in-progress state survive tab changes.
+/// Tab bodies live in an `IndexedStack` so scroll position and in-progress
+/// state survive tab changes. Each is built on first visit, not at launch.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({super.key, this.doses});
+
+  /// Injected by tests to fix the clock.
+  final DoseController? doses;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _tab = 0;
+  late final DoseController _doses = widget.doses ?? DoseController();
+  late final Timer _clock;
+  final _visited = {AppTab.today};
+  AppTab _tab = AppTab.today;
 
-  static const _titles = ['Today', 'Discover', 'Records', 'Profile'];
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _doses.tick());
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    if (widget.doses == null) _doses.dispose();
+    super.dispose();
+  }
+
+  void _select(AppTab tab) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _tab = tab;
+      _visited.add(tab);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = DocMeTokens.of(context);
+    final media = MediaQuery.of(context);
+    final useRail = media.size.width >= DocMeLayout.railBreakpoint;
+
+    final appBar = GlassAppBar(
+      title: Text(
+        _tab.label,
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          color: tokens.ink,
+        ),
+      ),
+      // GlassAppBar takes `actions:`; there is no `trailing:` parameter.
+      actions: [
+        GlassIconButton(
+          // GlassIconButton takes `onPressed`, the opposite of GlassButton.
+          icon: Icon(CupertinoIcons.bell, size: 20, color: tokens.ink),
+          onPressed: () => showNotifications(context, now: _doses.now),
+          semanticLabel: 'Notifications',
+        ),
+        const SizedBox(width: 4),
+      ],
+    );
+    final tabBar = useRail ? null : _buildTabBar(tokens);
+
+    // GlassScaffold lets the body run underneath its bars and does not inset
+    // it, so report the bars as padding. DocMePage reads it back.
+    final pagePadding = media.padding.copyWith(
+      left: media.padding.left + (useRail ? NavRail.width : 0),
+      top: media.padding.top + appBar.preferredSize.height,
+      bottom: media.padding.bottom + (tabBar?.preferredSize.height ?? 0),
+    );
+
     return GlassScaffold(
       background: const DocMeBackdrop(),
+      backgroundColor: tokens.canvas,
       statusBarStyle: GlassStatusBarStyle.auto,
-      contentAwareBrightness: false,
-
-      // GlassAppBar takes `actions:` — there is no `trailing:` parameter.
-      appBar: GlassAppBar(
-        title: Text(_titles[_tab]),
-        actions: [
-          GlassIconButton(
-            // GlassIconButton takes `onPressed`, the opposite of GlassButton.
-            icon: const Icon(CupertinoIcons.bell, size: 20),
-            onPressed: _showNotifications,
-            semanticLabel: 'Notifications',
+      appBar: appBar,
+      bottomBar: tabBar,
+      bodyOverlays: [
+        if (useRail)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: NavRail(selected: _tab, onSelected: _select),
           ),
-          const SizedBox(width: 4),
-        ],
-      ),
-
-      // `GlassBottomBar` was deleted in 1.0 — `GlassTabBar.bottom` replaces it.
-      bottomBar: GlassTabBar.bottom(
-        selectedIndex: _tab,
-        onTabSelected: (i) => setState(() => _tab = i),
-        tabs: const [
-          GlassTab(
-            icon: Icon(CupertinoIcons.house, size: 22),
-            activeIcon: Icon(CupertinoIcons.house_fill, size: 22),
-            label: 'Today',
-          ),
-          GlassTab(
-            icon: Icon(CupertinoIcons.search, size: 22),
-            activeIcon: Icon(CupertinoIcons.search_circle_fill, size: 22),
-            label: 'Discover',
-          ),
-          GlassTab(
-            icon: Icon(CupertinoIcons.square_list, size: 22),
-            activeIcon: Icon(CupertinoIcons.square_list_fill, size: 22),
-            label: 'Records',
-          ),
-          GlassTab(
-            icon: Icon(CupertinoIcons.person, size: 22),
-            activeIcon: Icon(CupertinoIcons.person_fill, size: 22),
-            label: 'Profile',
-          ),
-        ],
-      ),
-
-      body: IndexedStack(
-        index: _tab,
-        children: const [
-          HomeScreen(),
-          DiscoverScreen(),
-          RecordsScreen(),
-          ProfileScreen(),
-        ],
-      ),
-    );
-  }
-
-  void _showNotifications() {
-    // GlassModalSheet.show takes `context` + `builder` plus optional detents.
-    GlassModalSheet.show<void>(
-      context: context,
-      initialState: GlassSheetState.half,
-      halfSize: 0.5,
-      peekSize: 100,
-      builder: (sheetContext) {
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 40),
+      ],
+      body: MediaQuery(
+        data: media.copyWith(padding: pagePadding),
+        child: IndexedStack(
+          index: _tab.index,
           children: [
-            const Text(
-              'Notifications',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 18),
-            for (final n in _notifications)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: ContentCard(
-                  // blur: 0 — sheets already sit on a glass backdrop, and a
-                  // stack of blurred cards in a scrolling sheet is expensive.
-                  blur: 0,
-                  accent: n.accent,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(n.icon, size: 18, color: n.accent.color),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              n.title,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              n.subtitle,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.4,
-                                color: DocMeColors.inkDarkMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            for (final tab in AppTab.values)
+              _visited.contains(tab) ? _screen(tab) : const SizedBox.shrink(),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
+
+  Widget _screen(AppTab tab) => switch (tab) {
+    AppTab.today => HomeScreen(doses: _doses, onOpenTab: _select),
+    AppTab.discover => const DiscoverScreen(),
+    AppTab.records => const RecordsScreen(),
+    AppTab.profile => const ProfileScreen(),
+  };
+
+  // `GlassBottomBar` was deleted in 1.0; `GlassTabBar.bottom` replaces it.
+  GlassTabBar _buildTabBar(DocMeTokens tokens) => GlassTabBar.bottom(
+    selectedIndex: _tab.index,
+    onTabSelected: (i) => _select(AppTab.values[i]),
+    verticalPadding: 12,
+    // Dense enough that the labels stay readable over any content.
+    settings: LiquidGlassSettings(
+      glassColor: tokens.surface.withValues(alpha: 0.82),
+      blur: 12,
+      thickness: 24,
+    ),
+    selectedIconColor: tokens.ink,
+    selectedLabelColor: tokens.ink,
+    unselectedIconColor: tokens.inkMuted,
+    unselectedLabelColor: tokens.inkMuted,
+    tabs: [
+      for (final tab in AppTab.values)
+        GlassTab(
+          icon: Icon(tab.icon, size: 22),
+          activeIcon: Icon(tab.activeIcon, size: 22),
+          label: tab.label,
+        ),
+    ],
+  );
 }
-
-class _Notification {
-  const _Notification(this.icon, this.title, this.subtitle, this.accent);
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final DocMeAccent accent;
-}
-
-const _notifications = <_Notification>[
-  _Notification(
-    CupertinoIcons.arrow_2_circlepath,
-    'Refill due in 3 days',
-    'Metformin 500mg · 6 tablets remaining.',
-    DocMeAccent.medication,
-  ),
-  _Notification(
-    CupertinoIcons.doc_text_fill,
-    'Visit summary ready',
-    'Dr. Amara Osei published notes from 12 Sept.',
-    DocMeAccent.primary,
-  ),
-  _Notification(
-    CupertinoIcons.checkmark_seal_fill,
-    'Appointment confirmed',
-    'Cardiology · Tue 15 Sept, 10:30.',
-    DocMeAccent.info,
-  ),
-];
