@@ -1,28 +1,30 @@
 import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:intl/intl.dart';
 
-import '../../app/not_available.dart';
-
-DocMeAccent _accentFor(Provider provider) => switch (provider.specialty) {
-  'Cardiology' => DocMeAccent.emergency,
-  'Dermatology' => DocMeAccent.medication,
-  'Neurology' => DocMeAccent.neutral,
-  _ => DocMeAccent.info,
-};
+import '../../app/formats.dart';
+import '../../data/backend.dart';
+import '../appointments/visit_mode_icon.dart';
+import '../provider/provider_facts.dart';
+import '../provider/provider_page.dart';
 
 /// One provider in the Discover results.
 class ProviderCard extends StatelessWidget {
-  const ProviderCard({super.key, required this.provider});
+  const ProviderCard({super.key, required this.listing, required this.account});
 
-  final Provider provider;
+  final ProviderListing listing;
+  final Account account;
 
   @override
   Widget build(BuildContext context) {
     final tokens = DocMeTokens.of(context);
+    final provider = listing.provider;
     return ContentCard(
-      onTap: () => _showProvider(context, provider),
+      onTap: () => Navigator.of(context).push(
+        CupertinoPageRoute<void>(
+          builder: (_) => ProviderPage(listing: listing, account: account),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 16,
@@ -32,7 +34,7 @@ class ProviderCard extends StatelessWidget {
             children: [
               InitialsAvatar(
                 initials: provider.initials,
-                accent: _accentFor(provider),
+                accent: accentFor(provider),
               ),
               Expanded(
                 child: Column(
@@ -57,92 +59,25 @@ class ProviderCard extends StatelessWidget {
               ),
             ],
           ),
-          _Facts(provider: provider),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              ratingFact(provider),
+              ?distanceFact(context, provider, account.location.value),
+              if (provider.fromPrice case final price?)
+                Fact(
+                  CupertinoIcons.tag_fill,
+                  'From ${formatPrice(price, provider.currency!)}',
+                ),
+              for (final mode in {
+                for (final service in listing.services) service.visitMode,
+              })
+                Fact(mode.icon, mode.label),
+            ],
+          ),
         ],
       ),
     );
   }
-}
-
-class _Facts extends StatelessWidget {
-  const _Facts({required this.provider});
-
-  final Provider provider;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = DocMeTokens.of(context);
-
-    Widget fact(IconData icon, String text) => Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 5,
-      children: [
-        Icon(icon, size: 14, color: tokens.inkMuted),
-        Flexible(
-          child: Text(
-            text,
-            style: TextStyle(fontSize: 14, color: tokens.ink),
-          ),
-        ),
-      ],
-    );
-
-    final rating = provider.averageRating;
-    return Wrap(
-      spacing: 16,
-      runSpacing: 6,
-      children: [
-        fact(
-          CupertinoIcons.star_fill,
-          rating == null ? 'New' : '$rating (${provider.reviewCount})',
-        ),
-        if (provider.distanceKm case final km?)
-          fact(CupertinoIcons.location_solid, '$km km'),
-        if (provider.fromPrice case final price?)
-          fact(
-            CupertinoIcons.tag_fill,
-            'From ${NumberFormat.simpleCurrency(name: provider.currency, decimalDigits: 0).format(price)}',
-          ),
-      ],
-    );
-  }
-}
-
-Future<void> _showProvider(BuildContext context, Provider provider) {
-  return showDocMeSheet(
-    context,
-    title: provider.fullName,
-    builder: (sheetContext) {
-      final tokens = DocMeTokens.of(sheetContext);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          ContentCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 12,
-              children: [
-                Text(
-                  '${provider.specialty} · ${provider.clinic}',
-                  style: TextStyle(fontSize: 16, color: tokens.ink),
-                ),
-                _Facts(provider: provider),
-              ],
-            ),
-          ),
-          DocMeButton(
-            label: 'Book a visit',
-            onTap: () => showNotAvailable(
-              sheetContext,
-              title: 'Booking isn’t available yet',
-              message:
-                  'For now, contact ${provider.clinic} directly to arrange '
-                  'a visit.',
-            ),
-          ),
-        ],
-      );
-    },
-  );
 }

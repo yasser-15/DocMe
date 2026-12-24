@@ -4,6 +4,9 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/patient_app.dart';
+import 'data/app_settings.dart';
+import 'data/backend.dart';
+import 'data/session_store.dart';
 
 const _qualityKey = 'docme.glass_quality';
 
@@ -12,9 +15,11 @@ Future<void> main() async {
 
   // Independent of each other, so load together to reach the first frame sooner.
   // `initialize` pre-warms the shaders, which prevents a white first frame.
-  final (prefs, _) = await (
+  final backend = Backend(store: SecureSessionStore());
+  final (prefs, _, _) = await (
     SharedPreferences.getInstance(),
     LiquidGlassWidgets.initialize(),
+    backend.auth.restore(),
   ).wait;
 
   // Restore the previously settled quality tier. GlassAdaptiveScope runs a
@@ -34,7 +39,7 @@ Future<void> main() async {
         onQualityChanged: (_, quality) =>
             prefs.setString(_qualityKey, quality.name),
       ),
-      child: const PatientApp(),
+      child: PatientApp(settings: AppSettings(prefs), backend: backend),
     ),
   );
 }

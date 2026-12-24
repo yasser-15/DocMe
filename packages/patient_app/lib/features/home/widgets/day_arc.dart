@@ -1,10 +1,10 @@
 import 'dart:ui' as ui;
 
-import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
 import '../../../app/formats.dart';
+import '../../../data/medicine_controller.dart';
 
 /// The day from midnight to midnight as an arc, with a point for each dose:
 /// filled when taken, crossed when skipped, open when still to come. The arc is
@@ -12,7 +12,8 @@ import '../../../app/formats.dart';
 class DayArc extends StatelessWidget {
   const DayArc({super.key, required this.doses, required this.now});
 
-  final List<ScheduledDose> doses;
+  /// Earliest first.
+  final List<Dose> doses;
   final DateTime now;
 
   static double _fraction(DateTime instant) {
@@ -94,6 +95,7 @@ class _DayArcPainter extends CustomPainter {
         ..color = _ink.withValues(alpha: 0.45),
     );
 
+    var labelsEnd = double.negativeInfinity;
     for (final point in points) {
       final centre = at(point.at);
       canvas.drawCircle(centre, 8, Paint()..color = DocMeSunrise.onInk);
@@ -114,11 +116,13 @@ class _DayArcPainter extends CustomPainter {
             ..color = _ink,
         );
       }
-      _label(canvas, size, point.label, centre.dx);
+      labelsEnd = _label(canvas, size, point.label, centre.dx, labelsEnd);
     }
   }
 
-  void _label(Canvas canvas, Size size, String text, double x) {
+  /// Left out when it would run into the label before it, which ends at
+  /// [after]. Returns where the last label ends.
+  double _label(Canvas canvas, Size size, String text, double x, double after) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
@@ -131,8 +135,13 @@ class _DayArcPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     final left = (x - painter.width / 2).clamp(0.0, size.width - painter.width);
-    painter.paint(canvas, Offset(left, size.height - painter.height));
+    final fits = left > after + 6;
+    final end = fits ? left + painter.width : after;
+    if (fits) {
+      painter.paint(canvas, Offset(left, size.height - painter.height));
+    }
     painter.dispose();
+    return end;
   }
 
   @override

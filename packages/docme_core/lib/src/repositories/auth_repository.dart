@@ -9,7 +9,12 @@ class AuthRepository {
     ApiClient? api,
     SessionStore? store,
   })  : _api = api ?? ApiClient(),
-        _store = store ?? InMemorySessionStore();
+        _store = store ?? InMemorySessionStore() {
+    // Ignored for an older token, so a slow reply cannot end a newer session.
+    _api.onUnauthorized = (token) {
+      if (token == _session?.token) unawaited(_endSession());
+    };
+  }
 
   final ApiClient _api;
   final SessionStore _store;
@@ -26,6 +31,10 @@ class AuthRepository {
   Future<AuthSession?> restore() async {
     final stored = await _store.read();
     if (stored == null) return null;
+    if (stored.isExpiredAt(DateTime.now())) {
+      await _store.clear();
+      return null;
+    }
     _setSession(stored);
     return stored;
   }
@@ -34,30 +43,37 @@ class AuthRepository {
     required String email,
     required String password,
   }) =>
-      _authenticate('/api/auth/login/', email, password);
+      _authenticate('/api/auth/login/', {
+        'email': email,
+        'password': password,
+      });
 
   Future<Result<AuthSession>> signUp({
     required String email,
     required String password,
+    required String fullName,
+    required String countryCode,
   }) =>
-      _authenticate('/api/auth/register/', email, password);
+      _authenticate('/api/auth/register/', {
+        'email': email,
+        'password': password,
+        'full_name': fullName,
+        'country_code': countryCode,
+      });
 
   Future<Result<AuthSession>> _authenticate(
     String path,
-    String email,
-    String password,
+    Map<String, String> body,
   ) async {
     final result = await _api.post<AuthSession>(
       path,
-      body: {
-        'email': email,
-        'password': password,
-      },
+      body: body,
       mapper: (data) => AuthSession(
         userId: data['user_id']?.toString() ?? '',
-        email: data['email']?.toString() ?? email,
+        email: data['email']?.toString() ?? body['email']!,
         token: data['token']?.toString() ?? data['access']?.toString() ?? '',
         issuedAt: DateTime.now(),
+        expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
       ),
     );
     if (result case Ok(value: final session)) {
@@ -83,9 +99,23 @@ class AuthRepository {
     return result;
   }
 
+  /// Signs out on this device straight away, and asks the server to revoke the
+  /// token. Offline, the token then lives on until it expires.
   Future<void> signOut() async {
-    await _store.clear();
+    final token = _session?.token;
+    await _endSession();
+    if (token != null) {
+      await _api.post<void>(
+        '/api/auth/logout/',
+        token: token,
+        mapper: (_) {},
+      );
+    }
+  }
+
+  Future<void> _endSession() async {
     _setSession(null);
+    await _store.clear();
   }
 
   /// Closes [changes]. A call still in flight finishes without emitting.

@@ -159,4 +159,6 @@ extension ResultMap<T> on Result<T> {
 extension ResultValue<T> on Result<T> {
   /// The value, or `null` on failure.
   T? get valueOrNull => when(ok: (v) => v, err: (_) => null);
+
+  DocMeFailure? get failureOrNull => when(ok: (_) => null, err: (f) => f);
 }

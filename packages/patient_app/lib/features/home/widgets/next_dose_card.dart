@@ -1,9 +1,11 @@
-import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
 import '../../../app/formats.dart';
-import '../../../data/dose_controller.dart';
+import '../../../app/not_available.dart';
+import '../../../data/medicine_controller.dart';
+import '../../../data/photo_reader.dart';
+import '../../medicines/add_medicine_page.dart';
 import 'day_arc.dart';
 
 /// Hero surface: the next medication dose, on a sunrise that moves across the
@@ -11,15 +13,22 @@ import 'day_arc.dart';
 ///
 /// A plain gradient, not glass: this sits in a scrolling list.
 class NextDoseCard extends StatelessWidget {
-  const NextDoseCard({super.key, required this.doses});
+  const NextDoseCard({
+    super.key,
+    required this.medicines,
+    required this.photos,
+  });
 
-  final DoseController doses;
+  final MedicineController medicines;
+  final PhotoReader photos;
 
   @override
   Widget build(BuildContext context) {
-    final now = doses.now;
-    final next = doses.next;
-    final last = doses.lastLogged;
+    final now = medicines.now;
+    final today = medicines.today;
+    final next = medicines.next;
+    final last = medicines.lastLogged;
+    final isEmpty = medicines.medicines.isEmpty && today.isEmpty;
     final dayFraction = (now.hour * 60 + now.minute) / (24 * 60);
 
     return DecoratedBox(
@@ -39,23 +48,37 @@ class NextDoseCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (next == null)
+              if (next != null)
+                _Heading(
+                  eyebrow: formatDue(next.dueAt, now),
+                  title: next.medicine.label,
+                  detail: next.medicine.dosage,
+                )
+              else if (isEmpty)
                 const _Heading(
-                  eyebrow: 'Today',
-                  title: 'All doses logged',
-                  detail: 'Your next dose is tomorrow morning.',
+                  eyebrow: 'Medicines',
+                  title: 'Add your medicines',
+                  detail: 'See what to take next, and keep track of each one.',
                 )
               else
                 _Heading(
-                  eyebrow: formatDue(next.dueAt, now),
-                  title: next.medicationLabel,
-                  detail: next.dosageLabel,
+                  eyebrow: 'Today',
+                  title: today.isEmpty ? 'No doses today' : 'All doses logged',
+                  detail: _tomorrow(context),
                 ),
               const SizedBox(height: 12),
-              DayArc(doses: doses.doses, now: now),
+              DayArc(doses: today, now: now),
               const SizedBox(height: 16),
-              if (next != null) _actions(next),
-              if (last != null) _undo(last),
+              if (next != null) _actions(context, next),
+              if (isEmpty)
+                DocMeButton(
+                  label: 'Add a medicine',
+                  icon: CupertinoIcons.add,
+                  background: DocMeSunrise.ink,
+                  foreground: DocMeSunrise.onInk,
+                  onTap: () => addMedicine(context, medicines, photos),
+                ),
+              if (last != null) _undo(context, last),
             ],
           ),
         ),
@@ -63,7 +86,15 @@ class NextDoseCard extends StatelessWidget {
     );
   }
 
-  Widget _actions(ScheduledDose next) => Row(
+  /// Empty when every medicine was stopped.
+  String _tomorrow(BuildContext context) => switch (medicines.firstTomorrow) {
+    null => '',
+    final dose =>
+      'Next is ${dose.medicine.label}, tomorrow at '
+          '${formatTime(context, dose.dueAt)}.',
+  };
+
+  Widget _actions(BuildContext context, Dose next) => Row(
     spacing: 10,
     children: [
       Expanded(
@@ -73,7 +104,7 @@ class NextDoseCard extends StatelessWidget {
           icon: CupertinoIcons.checkmark_alt,
           background: DocMeSunrise.ink,
           foreground: DocMeSunrise.onInk,
-          onTap: () => doses.log(next, skipped: false),
+          onTap: () => saved(context, medicines.log(next, skipped: false)),
         ),
       ),
       Expanded(
@@ -82,14 +113,14 @@ class NextDoseCard extends StatelessWidget {
           label: 'Skip',
           background: const Color(0x8CFFFFFF),
           foreground: DocMeSunrise.ink,
-          onTap: () => doses.log(next, skipped: true),
+          onTap: () => saved(context, medicines.log(next, skipped: true)),
         ),
       ),
     ],
   );
 
-  Widget _undo(ScheduledDose last) {
-    final verb = last.isTaken ? 'taken' : 'skipped';
+  Widget _undo(BuildContext context, Dose last) {
+    final what = '${last.medicine.label} ${last.isTaken ? 'taken' : 'skipped'}';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
@@ -98,17 +129,14 @@ class NextDoseCard extends StatelessWidget {
             child: Semantics(
               liveRegion: true,
               child: Text(
-                '${last.medicationLabel} $verb',
-                style: const TextStyle(
-                  fontSize: 14.5,
-                  color: DocMeSunrise.ink,
-                ),
+                what,
+                style: const TextStyle(fontSize: 14.5, color: DocMeSunrise.ink),
               ),
             ),
           ),
           Pressable(
-            onTap: () => doses.clear(last),
-            semanticLabel: 'Undo, ${last.medicationLabel} $verb',
+            onTap: () => saved(context, medicines.clear(last)),
+            semanticLabel: 'Undo, $what',
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12, vertical: 13),
               child: Text(
@@ -136,6 +164,8 @@ class _Heading extends StatelessWidget {
 
   final String eyebrow;
   final String title;
+
+  /// May be empty.
   final String detail;
 
   @override
@@ -162,10 +192,11 @@ class _Heading extends StatelessWidget {
             color: DocMeSunrise.ink,
           ),
         ),
-        Text(
-          detail,
-          style: const TextStyle(fontSize: 15, color: DocMeSunrise.ink),
-        ),
+        if (detail.isNotEmpty)
+          Text(
+            detail,
+            style: const TextStyle(fontSize: 15, color: DocMeSunrise.ink),
+          ),
       ],
     );
   }

@@ -54,5 +54,8 @@ flutter {
 }
 
 dependencies {
+    // Text recognition with its model inside the app, so that photos of labels
+    // and prescriptions are read on the phone.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

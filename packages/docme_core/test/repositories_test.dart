@@ -44,7 +44,12 @@ typedef _Authenticate = Future<Result<AuthSession>> Function(AuthRepository);
 
 final _authenticators = <String, _Authenticate>{
   'signIn': (r) => r.signIn(email: 'a@b.com', password: 'hunter2'),
-  'signUp': (r) => r.signUp(email: 'a@b.com', password: 'hunter2'),
+  'signUp': (r) => r.signUp(
+    email: 'a@b.com',
+    password: 'hunter2',
+    fullName: 'Ada B',
+    countryCode: 'UG',
+  ),
 };
 
 void main() {
@@ -65,12 +70,15 @@ void main() {
         '/api/auth/login/',
         '/api/auth/register/',
       ]);
-      for (final request in requests) {
-        expect(jsonDecode(request.body), {
+      expect(requests.map((r) => jsonDecode(r.body)), [
+        {'email': 'a@b.com', 'password': 'hunter2'},
+        {
           'email': 'a@b.com',
           'password': 'hunter2',
-        });
-      }
+          'full_name': 'Ada B',
+          'country_code': 'UG',
+        },
+      ]);
     });
 
     for (final MapEntry(key: name, value: authenticate)
@@ -172,6 +180,101 @@ void main() {
     });
   });
 
+  group('a session ends', () {
+    AuthSession expiring(DateTime? at) => AuthSession(
+      userId: '7',
+      email: 'a@b.com',
+      token: 'tok',
+      issuedAt: DateTime.utc(2026),
+      expiresAt: at,
+    );
+
+    test('at launch, once it has expired', () async {
+      final now = DateTime.now();
+      for (final (at, kept) in [
+        (now.subtract(const Duration(minutes: 1)), false),
+        (now.add(const Duration(days: 1)), true),
+        (null, true),
+      ]) {
+        final store = InMemorySessionStore();
+        await store.write(expiring(at));
+        final repository = AuthRepository(api: _api({}), store: store);
+        expect(await repository.restore(), kept ? isNotNull : isNull);
+        expect(await store.read(), kept ? isNotNull : isNull);
+      }
+    });
+
+    test('keeps its expiry through storage', () {
+      final session = expiring(DateTime.utc(2027, 1, 2));
+      final stored = AuthSession.fromJson(jsonEncode(session.toJson()));
+      expect(stored!.expiresAt, DateTime.utc(2027, 1, 2));
+    });
+
+    test('when the server rejects its token', () async {
+      final store = InMemorySessionStore();
+      await store.write(_session);
+      final api = _api({'detail': 'Invalid token.'}, status: 401);
+      final repository = AuthRepository(api: api, store: store);
+      await repository.restore();
+      _failure(await ProfileRepository(api: api).load(_session));
+      expect(repository.current, isNull);
+      expect(await store.read(), isNull);
+    });
+
+    test('but not when an older token is rejected', () async {
+      final store = InMemorySessionStore();
+      await store.write(_session);
+      final api = _api({'detail': 'Invalid token.'}, status: 401);
+      final repository = AuthRepository(api: api, store: store);
+      await repository.restore();
+      final older = AuthSession(
+        userId: '7',
+        email: 'a@b.com',
+        token: 'older',
+        issuedAt: DateTime.utc(2025),
+      );
+      _failure(await ProfileRepository(api: api).load(older));
+      expect(repository.current, _session);
+    });
+
+    test('on sign-out, which also revokes the token', () async {
+      final requests = <http.Request>[];
+      final store = InMemorySessionStore();
+      await store.write(_session);
+      final repository = AuthRepository(
+        store: store,
+        api: ApiClient(
+          config: const ApiConfig(baseUrl: 'http://api.test'),
+          client: MockClient((request) async {
+            requests.add(request);
+            return http.Response('', 204);
+          }),
+        ),
+      );
+      await repository.restore();
+      await repository.signOut();
+      expect(requests.single.url.path, '/api/auth/logout/');
+      expect(requests.single.headers['Authorization'], 'Bearer tok');
+      expect(await store.read(), isNull);
+    });
+
+    test('on sign-out even when offline', () async {
+      final store = InMemorySessionStore();
+      await store.write(_session);
+      final repository = AuthRepository(
+        store: store,
+        api: ApiClient(
+          config: const ApiConfig(baseUrl: 'http://api.test'),
+          client: MockClient((_) async => throw http.ClientException('down')),
+        ),
+      );
+      await repository.restore();
+      await repository.signOut();
+      expect(repository.isSignedIn, isFalse);
+      expect(await store.read(), isNull);
+    });
+  });
+
   group('AuthSession', () {
     AuthSession withToken(String token) => AuthSession(
       userId: '7',
@@ -191,41 +294,110 @@ void main() {
     });
   });
 
-  group('list repositories', () {
+  const service = <String, Object?>{
+    'id': 's1',
+    'provider_id': 'p1',
+    'name': 'Video call',
+    'description': '',
+    'price': '60.00',
+    'currency': 'USD',
+    'duration_min': 15,
+    'visit_mode': 'video',
+    'weekdays': [3, 5],
+  };
+  const provider = <String, Object?>{
+    'id': 'p1',
+    'full_name': 'Dr. Ravi Menon',
+    'specialty_name': 'Dermatology',
+    'average_rating': 4.5,
+    'review_count': 2,
+    'latitude': null,
+    'longitude': null,
+    'from_price': '60.00',
+    'currency': 'USD',
+    'services': [service],
+  };
+  const appointment = <String, Object?>{
+    'id': 'a1',
+    'patient_id': '7',
+    'provider_id': 'p1',
+    'service_id': 's1',
+    'status': 'requested',
+    'visit_mode': 'home_visit',
+    'address': '5 Acacia Ave',
+    'starts_at': '2027-01-05T09:00:00Z',
+    'ends_at': '2027-01-05T09:15:00Z',
+    'created_at': '2027-01-01T09:00:00Z',
+  };
+  const review = <String, Object?>{
+    'id': 'r1',
+    'provider_id': 'p1',
+    'stars': 5,
+    'review': 'Kind',
+    'created_at': '2026-11-01T09:00:00Z',
+  };
+  final offering = ServiceOffering.fromRow(service);
+
+  group('lists', () {
     final loaders =
         <
           String,
-          Future<Result<List<Map<String, dynamic>>>> Function(ApiClient)
+          (
+            Map<String, Object?>,
+            Future<Result<List<Object>>> Function(ApiClient),
+          )
         >{
-          'appointments': (api) =>
-              AppointmentRepository(api: api).list(_session, upcoming: true),
-          'discovery': (api) =>
-              DiscoveryRepository(api: api).search(_session, query: 'gp'),
+          'appointments': (
+            appointment,
+            (api) =>
+                AppointmentRepository(api: api).list(_session, upcoming: true),
+          ),
+          'providers': (
+            provider,
+            (api) =>
+                DiscoveryRepository(api: api).search(_session, query: 'gp'),
+          ),
+          'reviews': (
+            review,
+            (api) => DiscoveryRepository(api: api).reviews(_session, 'p1'),
+          ),
+          'specialties': (
+            {'id': 'x', 'slug': 'dental', 'name': 'Dental'},
+            (api) => DiscoveryRepository(api: api).specialties(_session),
+          ),
         };
 
-    for (final MapEntry(key: name, value: load) in loaders.entries) {
+    for (final MapEntry(key: name, value: (row, load)) in loaders.entries) {
       test('$name returns the items', () async {
-        final items = [
-          {'id': 1},
-          {'id': 2},
-        ];
-        expect((await load(_api({'results': items}))).valueOrNull, items);
-        expect((await load(_api(items))).valueOrNull, items);
-        expect((await load(_api({}))).valueOrNull, isEmpty);
+        final wrapped = await load(
+          _api({
+            'results': [row, row],
+          }),
+        );
+        expect(wrapped.valueOrNull, hasLength(2));
+        expect((await load(_api([row]))).valueOrNull, hasLength(1));
+        expect(
+          (await load(_api({'results': <Object>[]}))).valueOrNull,
+          isEmpty,
+        );
       });
 
       test('$name turns a malformed payload into an Err', () async {
         for (final body in [
-          {
-            'results': [
-              {'id': 1},
-              'oops',
-            ],
-          },
+          <String, Object>{},
+          {'results': 'oops'},
           {
             'results': [null],
           },
-          {'results': 'oops'},
+          {
+            'results': [row, 'oops'],
+          },
+          {
+            'results': [
+              row,
+              {'id': 1},
+            ],
+          },
         ]) {
           final failure = _failure(await load(_api(body)));
           expect(failure.kind, DocMeFailureKind.server);
@@ -234,17 +406,118 @@ void main() {
       });
     }
 
-    test('discovery also reads a providers key', () async {
-      final result = await DiscoveryRepository(
-        api: _api({
-          'providers': [
-            {'id': 1},
-          ],
-        }),
-      ).search(_session);
-      expect(result.valueOrNull, [
-        {'id': 1},
-      ]);
+    test('a provider carries its services', () async {
+      final listing = (await DiscoveryRepository(
+        api: _api([provider]),
+      ).search(_session)).valueOrNull!.single;
+      expect(listing.provider.fullName, 'Dr. Ravi Menon');
+      expect(listing.provider.fromPrice, 60);
+      expect(listing.services.single.visitMode, VisitMode.video);
+      expect(listing.services.single.weekdays, {
+        DateTime.wednesday,
+        DateTime.friday,
+      });
     });
+  });
+
+  group('booking', () {
+    test('asks for the open starts of one service', () async {
+      late Uri url;
+      final result = await DiscoveryRepository(
+        api: ApiClient(
+          config: const ApiConfig(baseUrl: 'http://api.test'),
+          client: MockClient((request) async {
+            url = request.url;
+            return http.Response('{"results":["2027-01-05T09:00:00Z"]}', 200);
+          }),
+        ),
+      ).openStarts(_session, offering, days: 28);
+      expect(
+        '$url',
+        'http://api.test/api/providers/p1/slots/?service=s1&days=28',
+      );
+      expect(result.valueOrNull, [DateTime.utc(2027, 1, 5, 9)]);
+    });
+
+    test('sends the start in UTC, and the address only when given', () async {
+      final bodies = <Object?>[];
+      final repository = AppointmentRepository(
+        api: ApiClient(
+          config: const ApiConfig(baseUrl: 'http://api.test'),
+          client: MockClient((request) async {
+            bodies.add(jsonDecode(request.body));
+            return http.Response(jsonEncode(appointment), 201);
+          }),
+        ),
+      );
+      final start = DateTime.utc(2027, 1, 5, 9);
+      final booked = await repository.request(
+        _session,
+        service: offering,
+        startsAt: start.toLocal(),
+        address: '5 Acacia Ave',
+      );
+      await repository.request(_session, service: offering, startsAt: start);
+      expect(bodies, [
+        {
+          'service_id': 's1',
+          'starts_at': '2027-01-05T09:00:00.000Z',
+          'address': '5 Acacia Ave',
+        },
+        {'service_id': 's1', 'starts_at': '2027-01-05T09:00:00.000Z'},
+      ]);
+      expect(booked.valueOrNull!.address, '5 Acacia Ave');
+      expect(booked.valueOrNull!.startsAt, start);
+    });
+
+    test('a taken time is a conflict with the server’s words', () async {
+      final failure = _failure(
+        await AppointmentRepository(
+          api: _api({'detail': 'That time is taken.'}, status: 409),
+        ).request(
+          _session,
+          service: offering,
+          startsAt: DateTime.utc(2027, 1, 5, 9),
+        ),
+      );
+      expect(failure.kind, DocMeFailureKind.conflict);
+      expect(failure.message, 'That time is taken.');
+    });
+
+    test('cancels by id', () async {
+      late http.Request sent;
+      await AppointmentRepository(
+        api: ApiClient(
+          config: const ApiConfig(baseUrl: 'http://api.test'),
+          client: MockClient((request) async {
+            sent = request;
+            return http.Response(jsonEncode(appointment), 200);
+          }),
+        ),
+      ).cancel(_session, Appointment.fromRow(appointment));
+      expect(sent.method, 'POST');
+      expect(sent.url.path, '/api/appointments/a1/cancel/');
+    });
+  });
+
+  test('a release build sends nothing over plain http', () async {
+    var sent = 0;
+    Future<Result<AuthSession>> signIn(String baseUrl) => AuthRepository(
+      api: ApiClient(
+        config: ApiConfig(baseUrl: baseUrl, requireHttps: true),
+        client: MockClient((_) async {
+          sent++;
+          return http.Response('{"token":"tok"}', 200);
+        }),
+      ),
+    ).signIn(email: 'a@b.com', password: 'hunter2');
+
+    expect(
+      _failure(await signIn('http://api.test')).message,
+      contains('secure'),
+    );
+    expect(sent, 0);
+    expect((await signIn('https://api.test')).valueOrNull, isNotNull);
+    expect(sent, 1);
   });
 }

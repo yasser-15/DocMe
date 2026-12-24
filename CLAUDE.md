@@ -1,18 +1,18 @@
 # DocMe — AI Agent Guide
 
-Personal health platform. Flutter + Supabase. See `docs/PLAN.md` for the full
-architecture, schema, RLS matrix, and decisions log.
+Personal health platform. Flutter app + Django server. `docs/PLAN.md` holds the
+product plan and decisions log; its Supabase and Docker sections are superseded (D11).
 
 ## Repo Layout
 
 ```
 packages/
-  docme_core/    domain models, repositories, Supabase layer, country adapters
+  docme_core/    domain models, repositories, HTTP API client
   docme_ui/      Liquid Glass design system, theme, shared widgets
   patient_app/   mobile app (android + ios)      ← current build target
   provider_app/  desktop app (windows + macos)   ← M7, not created yet
-supabase/
-  migrations/    schema, RLS, PostGIS, seeds
+backend/         Django + DRF server: accounts, doctors, reviews, appointments,
+                 medicines, pharmacies
 ```
 
 `patient_app` and `provider_app` both depend on `docme_core` + `docme_ui`.
@@ -78,98 +78,47 @@ Highest-risk traps:
 
 ## Backend
 
-Supabase. **RLS is the security boundary, not app-layer checks.** If you add a table
-containing PHI, it gets RLS in the same migration — no exceptions. A provider may read
-`health_records` only for patients with a *completed* appointment with them.
-
-### Roles — do not connect as the owner
-
-`docme_app` is a **superuser with BYPASSRLS**. It exists to run migrations and seeds and
-sees every row. The application must connect as `docme_authenticated` (or `docme_anon` for
-public data), where RLS is fully enforced.
-
-Any test that asserts access rules **must** `SET LOCAL ROLE docme_authenticated;`
-first. Running it as the owner silently bypasses every policy and the suite passes while
-proving nothing — this exact mistake happened once already and was caught only because
-the test wrote real data and asserted on row counts.
-
-A new table needs **three** things in its migration, not one:
-
-1. `alter table <t> enable row level security;` (plus `force` for app tables)
-2. the policies
-3. an explicit `grant` to `docme_authenticated` / `docme_anon`
-
-Step 3 is easy to forget because `0004_roles.sql` used to grant CRUD on every future
-table by default. That was the unsafe direction: a table that got RLS but no policy, or
-no `enable`, would be silently readable by every logged-in user. `0005_lock_down.sql`
-revokes those defaults and adds a guard that **raises at migration time** if any table
-in `schema public` has RLS disabled. So forgetting a grant now fails loudly with
-"permission denied", which is the failure mode you want. If you see that error, add the
-grant; do not restore blanket default privileges.
-
-Two tables are never client data and are revoked from both client roles:
-`schema_migrations` (client-writable here meant a client could fake a migration as
-applied) and `auth.users` (own-row-only via `auth_users_select_own`).
-
-## Containers
-
-Postgres runs in Docker; nothing is installed on the host.
+Django REST server in `backend/`; its `README.md` covers settings, the demo data and
+deployment. The app reaches it through `docme_core`'s `ApiClient`.
 
 ```powershell
-.\build.ps1 db up        # start + wait for healthy + migrate
-.\build.ps1 db test      # RLS verification suite
-.\build.ps1 db psql      # interactive psql
-.\build.ps1 db reset     # DESTRUCTIVE: drop volume, re-migrate, re-test
-.\build.ps1 docker       # build the containerised APK image
+.\build.ps1 server setup     # create backend/.venv, install, migrate
+.\build.ps1 server demo      # demo doctors and a demo patient
+.\build.ps1 server run       # http://127.0.0.1:8000, admin at /admin/
+.\build.ps1 server test      # checks and tests
 ```
 
-First run needs an env file:
-
-```powershell
-copy .env.example .env
-```
-
-Layout:
-
-| Path | Purpose |
-| :--- | :--- |
-| `docker/compose.yaml` | `db` service plus one-shot `migrate`/`psql`/`test` jobs |
-| `docker/postgres/Dockerfile` | PostGIS + pgvector image. No schema, no app code. |
-| `docker/migrate.sh` | Applies `supabase/migrations/*.sql`, tracked in `schema_migrations` |
-| `docker/ci/Dockerfile` | Pinned Flutter 3.47.6 + Android SDK for container builds |
-| `supabase/migrations/` | Append-only schema + RLS, applied in filename order |
-| `supabase/tests/rls_test.sql` | Executable proof the access rules hold |
-
-Isolation guarantees: named volumes only (never a host bind mount, so `down -v` is a
-clean reset), and every published port bound to `127.0.0.1` because this database
-holds PHI.
-
-Nothing declares `container_name:` **or** an explicit volume/network `name:`. Both were
-a real bug: a pinned `name: docme_pgdata` is a global resource, so a second stack
-started with `-p docme-b` would attach to the *first* stack's database, and `down -v`
-on either would destroy the other's data. Compose derives both from the project name.
-
-A second copy needs its own env file, because the project name *and* the published
-port both come from there:
-
-```powershell
-copy .env .env.b     # then set COMPOSE_PROJECT_NAME=docme-b and POSTGRES_PORT=54330
-.\build.ps1 db up -EnvFile .env.b
-```
-
-Migrations are **append-only**. `schema_migrations` records applied filenames, so editing
-an already-applied file does nothing on re-run. If you change one, reset the volume.
-
-`docker/migrate.sh` runs each migration in a **single transaction** that also writes its
-own `schema_migrations` row, taking `pg_advisory_xact_lock` first. Two consequences you
-must respect when writing migrations:
-
-- Never use `CREATE INDEX CONCURRENTLY` or anything else that cannot run in a transaction.
-- Never wrap a migration in your own `BEGIN`/`COMMIT`.
-
-The earlier runner used a session-level `pg_advisory_lock` in a `psql` call that exited
-immediately, so the lock was released before it did anything, and the file and its
-bookkeeping row were separate transactions.
+- The Android emulator reaches the server at `10.0.2.2:8000`, which is the app's default.
+  A phone on USB needs `adb reverse tcp:8000 tcp:8000` and
+  `--dart-define=DOCME_API_BASE_URL=http://localhost:8000`. Release builds refuse
+  plain http.
+- **The server is the access boundary, not the app.** Every query for a patient's data
+  starts from `request.user`, and someone else's record answers 404. A new endpoint that
+  returns patient data needs a test that a second patient cannot read or change it.
+- Slots are checked on the server inside a transaction. Never trust a time, price or
+  duration sent by the app.
+- The phone's location is never sent. The server returns clinic coordinates and the app
+  works out the distance.
+- Clinics confirm appointments in the Django admin until the provider app exists.
+- Medicines and the doses a patient logs are in `backend/medicines/`, and are kept out of
+  the admin on purpose. The server never returns missed doses; `MedicineController` works
+  them out.
+- Readings from Health Connect and Apple Health are read only and never leave the phone.
+  Do not log them or send them to the server.
+- Text in photos of labels and prescriptions is read on the phone (`PhotoText.kt` and
+  `PhotoText.swift`), then `patient_app/lib/data/label.dart` finds the medicines. It never
+  saves by itself: the user checks what was read. A medicine that is not taken every day
+  must not become a daily one.
+- A prescription photo only leaves the phone when the user sends an order. `PhotoText`
+  makes a new JPEG first, which drops the location in the original. The server keeps it out
+  of the API and deletes it when the order is over.
+- Pharmacies: `manage.py import_pharmacies LAT LNG --km 10` adds real ones from
+  OpenStreetMap. They cannot be ordered from until `accepts_orders` is ticked in the admin;
+  tick it only for a pharmacy that agreed. `/api/pharmacies/` takes no location.
+- Tables for other health records (conditions, allergies, visits) do not exist yet. Records
+  shows sample data for those and says so.
+- When a response changes, change `test/fake_server.dart` in `patient_app` with it: the
+  app's tests run against that, not against Django.
 
 ## Verification (required before considering anything done)
 
@@ -177,7 +126,8 @@ Use the root task runner. This is a monorepo with three pubspecs, so `flutter`
 must be invoked from inside a package directory, and Gradle needs `JAVA_HOME` set:
 
 ```powershell
-.\build.ps1 check                # analyze + test all three packages
+.\build.ps1 check                # analyze + test the packages, then test the server
+.\build.ps1 check -Package backend
 .\build.ps1 check -Package docme_ui
 .\build.ps1 apk                  # release APK
 .\build.ps1 apk --debug          # debug APK

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="health_data_use_title">Your health data in DocMe</string>
+    <string name="health_data_use">DocMe reads the steps, sleep, heart rate, blood pressure, blood glucose and weight that you allow, and shows them to you in charts.\n\nThe readings stay on this phone. They are not sent to the DocMe server or to clinics.\n\nDocMe never adds or changes anything in Health Connect.\n\nYou can remove the access at any time in Health Connect, under App permissions.</string>
+</resources>

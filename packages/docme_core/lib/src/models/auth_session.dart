@@ -8,6 +8,7 @@ class AuthSession {
     required this.email,
     required this.token,
     required this.issuedAt,
+    this.expiresAt,
   });
 
   final String userId;
@@ -15,13 +16,17 @@ class AuthSession {
   final String token;
   final DateTime issuedAt;
 
-  bool get isExpired => false;
+  /// Null when the server did not say.
+  final DateTime? expiresAt;
+
+  bool isExpiredAt(DateTime now) => !(expiresAt?.isAfter(now) ?? true);
 
   Map<String, dynamic> toJson() => {
         'user_id': userId,
         'email': email,
         'token': token,
         'issued_at': issuedAt.toIso8601String(),
+        'expires_at': expiresAt?.toIso8601String(),
       };
 
   static AuthSession? fromJson(Object? raw) {
@@ -43,6 +48,7 @@ class AuthSession {
         email: email,
         token: token,
         issuedAt: parsed,
+        expiresAt: DateTime.tryParse(map['expires_at']?.toString() ?? ''),
       );
     } on FormatException {
       return null;

@@ -1,26 +1,51 @@
 import '../api/api_client.dart';
 import '../failure.dart';
 import '../models/auth_session.dart';
+import '../models/care.dart';
 
-/// Appointment repository for Django backend.
+/// The signed-in patient's appointments.
 class AppointmentRepository {
   AppointmentRepository({ApiClient? api}) : _api = api ?? ApiClient();
 
   final ApiClient _api;
 
-  Future<Result<List<Map<String, dynamic>>>> list(
+  Future<Result<List<Appointment>>> list(
     AuthSession session, {
     bool upcoming = false,
-  }) async {
-    return _api.get<List<Map<String, dynamic>>>(
-      '/api/appointments/',
-      queryParams: upcoming ? {'upcoming': 'true'} : null,
-      token: session.token,
-      // Cast inside the mapper so a malformed item becomes an Err.
-      mapper: (data) {
-        final results = data['results'] as List<dynamic>? ?? [];
-        return results.map((e) => e as Map<String, dynamic>).toList();
-      },
-    );
-  }
+  }) =>
+      _api.getList(
+        '/api/appointments/',
+        queryParams: upcoming ? {'upcoming': 'true'} : null,
+        token: session.token,
+        fromRow: Appointment.fromRow,
+      );
+
+  /// Fails with [DocMeFailureKind.conflict] when [startsAt] has just been taken.
+  /// [address] is required for a home visit.
+  Future<Result<Appointment>> request(
+    AuthSession session, {
+    required ServiceOffering service,
+    required DateTime startsAt,
+    String? address,
+  }) =>
+      _api.post(
+        '/api/appointments/',
+        body: {
+          'service_id': service.id,
+          'starts_at': startsAt.toUtc().toIso8601String(),
+          'address': ?address,
+        },
+        token: session.token,
+        mapper: Appointment.fromRow,
+      );
+
+  Future<Result<Appointment>> cancel(
+    AuthSession session,
+    Appointment appointment,
+  ) =>
+      _api.post(
+        '/api/appointments/${appointment.id}/cancel/',
+        token: session.token,
+        mapper: Appointment.fromRow,
+      );
 }

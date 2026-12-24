@@ -55,3 +55,48 @@ class DocMeBackdrop extends StatelessWidget {
     );
   }
 }
+
+/// Hides content that scrolls behind the app bar, so the title stays readable.
+///
+/// Goes in `GlassScaffold.bodyOverlays`, because the package's own fade is
+/// nearly transparent at the height of the title. This draws [DocMeBackdrop]
+/// again over the bar, so nothing shows until something scrolls under it.
+///
+/// Leave the package's fade on: with it off, `GlassScaffold` rebuilds the page
+/// and loses its state when the bottom bar goes away on a wide screen.
+class DocMeTopFade extends StatelessWidget {
+  const DocMeTopFade({super.key, required this.height});
+
+  /// The status bar and app bar together.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = MediaQuery.sizeOf(context).height;
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      height: height + 12,
+      child: IgnorePointer(
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+            stops: [0, 0.72, 1],
+          ).createShader(bounds),
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: page,
+              maxHeight: page,
+              child: const DocMeBackdrop(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

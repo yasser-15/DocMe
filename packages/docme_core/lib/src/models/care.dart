@@ -112,6 +112,7 @@ class ServiceOffering {
     this.description,
     this.isEmergency = false,
     this.specialtyName,
+    this.weekdays = const {},
   });
 
   final String id;
@@ -127,6 +128,9 @@ class ServiceOffering {
   final bool isEmergency;
   final String? specialtyName;
 
+  /// Days it is offered, `DateTime.monday` to `DateTime.sunday`.
+  final Set<int> weekdays;
+
   String get priceLabel => '$price $currency';
 
   static ServiceOffering fromRow(Map<String, dynamic> row) => ServiceOffering(
@@ -140,6 +144,23 @@ class ServiceOffering {
     description: row['description'] as String?,
     isEmergency: row['is_emergency'] as bool? ?? false,
     specialtyName: row['specialty_name'] as String?,
+    weekdays: {...?(row['weekdays'] as List?)?.cast<int>()},
+  );
+}
+
+/// A provider together with what can be booked with them.
+class ProviderListing {
+  const ProviderListing({required this.provider, required this.services});
+
+  final Provider provider;
+  final List<ServiceOffering> services;
+
+  static ProviderListing fromRow(Map<String, dynamic> row) => ProviderListing(
+    provider: Provider.fromRow(row),
+    services: [
+      for (final service in row['services']! as List)
+        ServiceOffering.fromRow(service as Map<String, dynamic>),
+    ],
   );
 }
 
@@ -190,6 +211,7 @@ class Appointment {
     this.serviceId,
     this.slotId,
     this.reason,
+    this.address,
     this.providerName,
     this.providerInitials,
     this.specialtyName,
@@ -210,6 +232,9 @@ class Appointment {
   final String? serviceId;
   final String? slotId;
   final String? reason;
+
+  /// Where to come for a home visit.
+  final String? address;
 
   // Joined from provider/service/slot. Null when the row was booked without one
   // (an emergency dispatch has no slot).
@@ -270,6 +295,7 @@ class Appointment {
     serviceId: serviceId,
     slotId: slotId,
     reason: reason,
+    address: address,
     providerName: providerName ?? this.providerName,
     providerInitials: providerInitials ?? this.providerInitials,
     specialtyName: specialtyName ?? this.specialtyName,
@@ -291,6 +317,7 @@ class Appointment {
     serviceId: readIdOrNull(row, 'service_id'),
     slotId: readIdOrNull(row, 'slot_id'),
     reason: row['reason'] as String?,
+    address: row['address'] as String?,
     providerName: row['provider_name'] as String?,
     providerInitials: row['provider_initials'] as String?,
     specialtyName: row['specialty_name'] as String?,
@@ -393,16 +420,18 @@ class HealthRecordEntry {
 class Rating {
   const Rating({
     required this.id,
-    required this.appointmentId,
     required this.providerId,
     required this.stars,
     required this.createdAt,
+    this.appointmentId,
     this.review,
     this.tags = const [],
   });
 
   final String id;
-  final String appointmentId;
+
+  /// Null on public reviews, which must not identify the visit.
+  final String? appointmentId;
   final String providerId;
   final int stars;
   final DateTime createdAt;
@@ -411,7 +440,7 @@ class Rating {
 
   static Rating fromRow(Map<String, dynamic> row) => Rating(
     id: readId(row, 'id'),
-    appointmentId: readId(row, 'appointment_id'),
+    appointmentId: readIdOrNull(row, 'appointment_id'),
     providerId: readId(row, 'provider_id'),
     stars: readNum(row, 'stars').toInt(),
     createdAt: readDateTime(row, 'created_at'),

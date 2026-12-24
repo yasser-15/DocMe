@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shows how far each clinic and pharmacy is from you. Your location stays on this device.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Takes photos of medicine labels and prescriptions. The text is read on this device.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Lets you choose a photo of a medicine label or prescription.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Shows your steps, sleep, heart rate, blood pressure, blood glucose and weight in charts. The readings stay on this device.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>DocMe only reads from Apple Health. It does not add or change anything there.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

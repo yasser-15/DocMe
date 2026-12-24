@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-import '../data/dose_controller.dart';
+import '../data/app_settings.dart';
+import '../data/backend.dart';
+import '../data/health_controller.dart';
 import '../features/discover/discover_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/notifications/notifications_sheet.dart';
@@ -39,31 +42,66 @@ enum AppTab {
 /// Tab bodies live in an `IndexedStack` so scroll position and in-progress
 /// state survive tab changes. Each is built on first visit, not at launch.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, this.doses});
+  const HomeShell({
+    super.key,
+    required this.backend,
+    required this.session,
+    this.clock,
+  });
 
-  /// Injected by tests to fix the clock.
-  final DoseController? doses;
+  final Backend backend;
+  final AuthSession session;
+
+  /// Set by tests to fix the time.
+  final DateTime Function()? clock;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  late final DoseController _doses = widget.doses ?? DoseController();
+  late final _health = HealthController(
+    widget.backend.health,
+    // Read once: the settings object stays the same.
+    context.getInheritedWidgetOfExactType<SettingsScope>()!.notifier!,
+    clock: widget.clock,
+  );
+  late final _account = Account(
+    widget.backend,
+    widget.session,
+    clock: widget.clock,
+  );
   late final Timer _clock;
+  late final AppLifecycleListener _lifecycle;
   final _visited = {AppTab.today};
   AppTab _tab = AppTab.today;
 
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _doses.tick());
+    _clock = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _account.medicines.tick(),
+    );
+    _refresh();
+    // A clinic may have confirmed something, and there may be new readings,
+    // since the app was last open.
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
+  }
+
+  void _refresh() {
+    // First, because the history to load depends on what day it is.
+    _account.medicines.tick();
+    _account.refresh();
+    _health.refresh();
   }
 
   @override
   void dispose() {
     _clock.cancel();
-    if (widget.doses == null) _doses.dispose();
+    _lifecycle.dispose();
+    _health.dispose();
+    _account.dispose();
     super.dispose();
   }
 
@@ -95,7 +133,7 @@ class _HomeShellState extends State<HomeShell> {
         GlassIconButton(
           // GlassIconButton takes `onPressed`, the opposite of GlassButton.
           icon: Icon(CupertinoIcons.bell, size: 20, color: tokens.ink),
-          onPressed: () => showNotifications(context, now: _doses.now),
+          onPressed: () => showNotifications(context, _account.appointments),
           semanticLabel: 'Notifications',
         ),
         const SizedBox(width: 4),
@@ -118,6 +156,7 @@ class _HomeShellState extends State<HomeShell> {
       appBar: appBar,
       bottomBar: tabBar,
       bodyOverlays: [
+        DocMeTopFade(height: pagePadding.top),
         if (useRail)
           Positioned(
             left: 0,
@@ -140,10 +179,14 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _screen(AppTab tab) => switch (tab) {
-    AppTab.today => HomeScreen(doses: _doses, onOpenTab: _select),
-    AppTab.discover => const DiscoverScreen(),
-    AppTab.records => const RecordsScreen(),
-    AppTab.profile => const ProfileScreen(),
+    AppTab.today => HomeScreen(
+      account: _account,
+      health: _health,
+      onOpenTab: _select,
+    ),
+    AppTab.discover => DiscoverScreen(account: _account),
+    AppTab.records => RecordsScreen(account: _account, health: _health),
+    AppTab.profile => ProfileScreen(account: _account, health: _health),
   };
 
   // `GlassBottomBar` was deleted in 1.0; `GlassTabBar.bottom` replaces it.

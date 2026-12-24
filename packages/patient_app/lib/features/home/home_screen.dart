@@ -2,11 +2,17 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 
-import '../../app/formats.dart';
 import '../../app/home_shell.dart';
 import '../../app/not_available.dart';
-import '../../data/dose_controller.dart';
-import '../../data/sample_data.dart';
+import '../../app/result_builder.dart';
+import '../../data/backend.dart';
+import '../../data/health_controller.dart';
+import '../appointments/appointment_card.dart';
+import '../appointments/appointments_sheet.dart';
+import '../health/health_section.dart';
+import '../medicines/medicines_section.dart';
+import '../pharmacy/order_page.dart';
+import '../pharmacy/orders.dart';
 import 'widgets/adherence_cards.dart';
 import 'widgets/dose_log_sheet.dart';
 import 'widgets/next_dose_card.dart';
@@ -14,9 +20,15 @@ import 'widgets/next_dose_card.dart';
 /// The Today dashboard: what to take next, what is happening next, and how
 /// well the user is keeping up.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.doses, required this.onOpenTab});
+  const HomeScreen({
+    super.key,
+    required this.account,
+    required this.health,
+    required this.onOpenTab,
+  });
 
-  final DoseController doses;
+  final Account account;
+  final HealthController health;
   final ValueChanged<AppTab> onOpenTab;
 
   @override
@@ -24,24 +36,43 @@ class HomeScreen extends StatelessWidget {
     return DocMePage(
       maxWidth: DocMeLayout.maxContentWidth,
       children: [
-        ListenableBuilder(listenable: doses, builder: (_, _) => _content()),
+        ListenableBuilder(
+          listenable: Listenable.merge([
+            account.medicines,
+            account.appointments,
+            account.orders,
+            account.profile,
+          ]),
+          builder: (context, _) => _content(context),
+        ),
       ],
     );
   }
 
-  Widget _content() {
+  Widget _content(BuildContext context) {
+    final medicines = account.medicines;
     final primary = [
-      NextDoseCard(doses: doses),
-      Builder(
-        builder: (context) => _QuickActions(
-          onLogDose: () => showDoseLog(context, doses),
-          onOpenTab: onOpenTab,
-        ),
+      _nextDose(),
+      _QuickActions(
+        onLogDose: () => showDoseLog(context, medicines),
+        onOrder: () => orderMedicines(context, account),
+        onOpenTab: onOpenTab,
       ),
+      for (final order in account.orders.current)
+        OrderCard(
+          order: order,
+          now: medicines.now,
+          onTap: () => showOrders(context, account.orders),
+        ),
+      if (medicines.medicines.isNotEmpty)
+        MedicinesSection(medicines: medicines, photos: account.photos),
+      if (medicines.adherence().due > 0) AdherenceCards(medicines: medicines),
     ];
     final secondary = [
-      AdherenceCards(doses: doses),
-      _AppointmentCard(now: doses.now),
+      HealthSection(health: health),
+      // When neither could be loaded, one card with "Try again" is enough.
+      if (medicines.isLoaded || account.appointments.failure == null)
+        _nextAppointment(context),
       const _EmergencyCard(),
     ];
 
@@ -55,7 +86,7 @@ class HomeScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 20,
       children: [
-        _Greeting(now: doses.now),
+        _Greeting(now: medicines.now, name: account.profile.value?.fullName),
         LayoutBuilder(
           builder: (context, constraints) =>
               constraints.maxWidth < DocMeLayout.twoColumnBreakpoint
@@ -72,12 +103,64 @@ class HomeScreen extends StatelessWidget {
       ],
     );
   }
+
+  Widget _nextDose() {
+    final medicines = account.medicines;
+    if (medicines.isLoaded) {
+      return NextDoseCard(medicines: medicines, photos: account.photos);
+    }
+    final failure = medicines.failure;
+    return ContentCard(
+      child: failure == null
+          ? const SizedBox(height: 220, child: CupertinoActivityIndicator())
+          : LoadFailure(failure: failure, onRetry: account.refresh),
+    );
+  }
+
+  Widget _nextAppointment(BuildContext context) {
+    final appointments = account.appointments;
+    final upcoming = appointments.upcoming;
+    if (upcoming.isNotEmpty) {
+      return AppointmentCard(
+        appointment: upcoming.first,
+        onTap: () => showAppointments(context, appointments),
+      );
+    }
+    final failure = appointments.failure;
+    if (failure != null) {
+      return ContentCard(
+        child: LoadFailure(failure: failure, onRetry: account.refresh),
+      );
+    }
+    return ContentGroup(
+      children: [
+        if (appointments.isLoaded)
+          ContentTile(
+            icon: CupertinoIcons.calendar,
+            accent: DocMeAccent.primary,
+            title: 'No upcoming appointments',
+            subtitle: 'Find a provider and pick a time',
+            onTap: () => onOpenTab(AppTab.discover),
+          )
+        else
+          const ContentTile(
+            icon: CupertinoIcons.calendar,
+            accent: DocMeAccent.primary,
+            title: 'Appointments',
+            subtitle: 'Loading…',
+          ),
+      ],
+    );
+  }
 }
 
 class _Greeting extends StatelessWidget {
-  const _Greeting({required this.now});
+  const _Greeting({required this.now, required this.name});
 
   final DateTime now;
+
+  /// Null until the profile has loaded.
+  final String? name;
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +170,7 @@ class _Greeting extends StatelessWidget {
       >= 12 && < 18 => 'Good afternoon',
       _ => 'Good evening',
     };
-    final firstName = SampleData.patientName.split(' ').first;
+    final firstName = name?.split(' ').first;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,7 +183,7 @@ class _Greeting extends StatelessWidget {
         Semantics(
           header: true,
           child: Text(
-            '$greeting, $firstName',
+            firstName == null ? greeting : '$greeting, $firstName',
             style: TextStyle(
               fontSize: 32,
               height: 1.1,
@@ -116,9 +199,14 @@ class _Greeting extends StatelessWidget {
 }
 
 class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.onLogDose, required this.onOpenTab});
+  const _QuickActions({
+    required this.onLogDose,
+    required this.onOrder,
+    required this.onOpenTab,
+  });
 
   final VoidCallback onLogDose;
+  final VoidCallback onOrder;
   final ValueChanged<AppTab> onOpenTab;
 
   @override
@@ -161,6 +249,7 @@ class _QuickActions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         action(CupertinoIcons.capsule_fill, 'Log dose', onLogDose),
+        action(CupertinoIcons.bag_fill, 'Order meds', onOrder),
         action(
           CupertinoIcons.search,
           'Find care',
@@ -172,96 +261,6 @@ class _QuickActions extends StatelessWidget {
           () => onOpenTab(AppTab.records),
         ),
       ],
-    );
-  }
-}
-
-class _AppointmentCard extends StatelessWidget {
-  const _AppointmentCard({required this.now});
-
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = DocMeTokens.of(context);
-    final appointment = SampleData.nextAppointment(now);
-    final start = appointment.startsAt!.toLocal();
-
-    return ContentCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
-        children: [
-          Container(
-            constraints: const BoxConstraints(minWidth: 60),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            decoration: BoxDecoration(
-              color: tokens.surfaceMuted,
-              borderRadius: const BorderRadius.all(Radius.circular(16)),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  DateFormat('MMM').format(start),
-                  style: TextStyle(fontSize: 13, color: tokens.inkMuted),
-                ),
-                Text(
-                  '${start.day}',
-                  style: TextStyle(
-                    fontSize: 28,
-                    height: 1.15,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -1,
-                    color: tokens.ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 3,
-              children: [
-                Text(
-                  appointment.providerName!,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
-                    color: tokens.ink,
-                  ),
-                ),
-                Text(
-                  appointment.subtitle,
-                  style: TextStyle(fontSize: 14, color: tokens.inkMuted),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '${DateFormat.EEEE().format(start)}, '
-                      '${formatTime(context, start)}',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.ink,
-                      ),
-                    ),
-                    StatusBadge(
-                      appointment.status.label,
-                      accent: DocMeAccent.primary,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -279,7 +278,7 @@ class _EmergencyCard extends StatelessWidget {
         context,
         title: 'No request was sent',
         message:
-            'Home visits can’t be requested in the app yet. If this is an '
+            'Emergency visits can’t be requested in the app yet. If this is an '
             'emergency, call your local emergency number now.',
       ),
       child: Row(

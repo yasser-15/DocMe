@@ -2,7 +2,21 @@
     <!-- Release builds have no network access without this; the debug manifest
          only adds it for development builds. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- To sort pharmacies by distance. An approximate location can be off by more
+         than the distance to the closest one, but the user may still choose it. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Health Connect, read only. Each one is a chart in the app. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS"/>
+    <uses-permission android:name="android.permission.health.READ_SLEEP"/>
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
+    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE"/>
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE"/>
+    <uses-permission android:name="android.permission.health.READ_WEIGHT"/>
+    <!-- No backup: it would copy the home address to the cloud, and a restored
+         session cannot be decrypted on another phone. -->
     <application
+        android:allowBackup="false"
         android:label="DocMe"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -28,6 +42,28 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- What DocMe does with health data; Health Connect links to it. The
+             intent filter is for Android 13 and older, the alias for Android 14
+             and newer. -->
+        <activity
+            android:name=".HealthDataUseActivity"
+            android:exported="true"
+            android:label="@string/health_data_use_title"
+            android:theme="@style/HealthDataUseTheme">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".ViewHealthPermissionUsage"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".HealthDataUseActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE"/>
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS"/>
+            </intent-filter>
+        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -40,6 +76,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Health Connect is an app of its own on Android 13 and older. -->
+        <package android:name="com.google.android.apps.healthdata"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

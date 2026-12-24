@@ -1,5 +1,9 @@
 # DocMe — Product & Engineering Plan
 
+> **Backend note:** the server is Django, in `backend/` (decision D11). Everything below
+> about Supabase, RLS, Docker and the interim Supabase Studio console is the original
+> plan, kept for the data model and the reasoning. It does not describe the code.
+
 > Living document. Update the **Decisions Log** whenever a choice changes and why.
 > Last updated: 2026-10-02
 
@@ -36,7 +40,7 @@ patient's phone, schedules a reminder, and accumulates adherence data. See §9.
 
 ### Out of scope (deferred past Phase 1)
 - Payments (Stripe)
-- Video consultations
+- Video calling itself (video appointments can be requested, see D10)
 - Real pharmacy / insurance carrier API integrations (interfaces + seeded adapters only)
 - iOS compilation verification (blocked on this host — see §10)
 
@@ -382,6 +386,10 @@ immediately or at the wrong wall-clock time. Android additionally needs
 | D7 | `CupertinoApp` + `GlassNavigationShell` | Package is Material-free; shell gives the iOS 26 gel-morph transition |
 | D8 | Supabase Studio as interim provider console | Zero code; schema already supports it; replaced in M7 |
 | D9 | Health sync additive, never blocking | Declining permissions must never lock a user out |
+| D10 | Video and home visits are bookable next to clinic visits | Providers offer all three. The clinic receives the request; video calling itself is not built. |
+| D11 | Django instead of Supabase and Docker (replaces D2, D8) | One Python server to run and read. Access rules live in the views and are tested per endpoint; the Django admin is the interim clinic console. |
+| D12 | Patients enter their own medicines; health readings stay on the phone | Works without a prescriber, and the server holds no readings it does not need. Reminders (M3) are not built. |
+| D13 | Labels and prescriptions are read on the phone; pharmacies come from OpenStreetMap and only take orders once they agree | No API key, and photos stay private until an order is sent. Orders are paid at the pharmacy. |
 
 ---
 

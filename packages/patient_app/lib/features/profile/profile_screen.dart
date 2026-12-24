@@ -2,25 +2,44 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
+import '../../app/formats.dart';
 import '../../app/not_available.dart';
-import '../../data/sample_data.dart';
+import '../../data/backend.dart';
+import '../../data/health_controller.dart';
+import '../health/health_section.dart';
 import '../records/health_platform.dart';
-import '../records/records_screen.dart';
+import '../settings/settings_page.dart';
 
 /// Identity, coverage, connected sources, and data controls.
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, required this.account, required this.health});
+
+  final Account account;
+  final HealthController health;
 
   @override
   Widget build(BuildContext context) {
-    final platform = healthPlatformName;
-
     void Function() notYet(String title, String message) =>
         () => showNotAvailable(context, title: title, message: message);
 
     return DocMePage(
       children: [
-        const _IdentityCard(),
+        _IdentityCard(account: account),
+
+        const SectionHeader('App'),
+        ContentGroup(
+          children: [
+            ContentTile(
+              icon: CupertinoIcons.gear_solid,
+              accent: DocMeAccent.neutral,
+              title: 'Settings',
+              subtitle: 'Appearance, time, distance and home address',
+              onTap: () => Navigator.of(context).push(
+                CupertinoPageRoute<void>(builder: (_) => const SettingsPage()),
+              ),
+            ),
+          ],
+        ),
 
         const SectionHeader('Insurance'),
         ContentGroup(
@@ -28,11 +47,11 @@ class ProfileScreen extends StatelessWidget {
             ContentTile(
               icon: CupertinoIcons.shield_fill,
               accent: DocMeAccent.primary,
-              title: 'HealthGuard Basic',
-              subtitle: 'Covers 4 specialists',
+              title: 'Insurance plan',
+              subtitle: 'Not added',
               onTap: notYet(
-                'Plans can’t be managed yet',
-                'Contact HealthGuard to change your cover.',
+                'Plans can’t be added yet',
+                'Ask your insurer which providers they cover.',
               ),
             ),
             ContentTile(
@@ -48,19 +67,9 @@ class ProfileScreen extends StatelessWidget {
           ],
         ),
 
-        if (platform != null) ...[
+        if (healthPlatformName != null) ...[
           const SectionHeader('Connected sources'),
-          ContentGroup(
-            children: [
-              ContentTile(
-                icon: CupertinoIcons.heart_fill,
-                accent: DocMeAccent.emergency,
-                title: platform,
-                subtitle: 'Not connected',
-                onTap: () => showSyncNotAvailable(context, platform),
-              ),
-            ],
-          ),
+          HealthLinkCard(health),
         ],
 
         const SectionHeader('Your data'),
@@ -89,41 +98,42 @@ class ProfileScreen extends StatelessWidget {
             ContentTile(
               icon: CupertinoIcons.globe,
               accent: DocMeAccent.info,
-              title: 'Region and language',
-              subtitle: 'Kampala, Uganda. English',
+              title: 'Language',
+              subtitle: 'English',
               onTap: notYet(
-                'Region can’t be changed yet',
+                'Language can’t be changed yet',
                 'DocMe is only available in English for now.',
               ),
             ),
           ],
         ),
         const SizedBox(height: 24),
-        DocMeButton.quiet(
-          context,
-          label: 'Sign out',
-          onTap: notYet(
-            'You’re not signed in',
-            'Accounts aren’t available yet, so there’s nothing to sign out of.',
-          ),
-        ),
+        DocMeButton.quiet(context, label: 'Sign out', onTap: account.signOut),
       ],
     );
   }
 }
 
 class _IdentityCard extends StatelessWidget {
-  const _IdentityCard();
+  const _IdentityCard({required this.account});
+
+  final Account account;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: account.profile,
+    builder: (context, profile, _) => _card(context, profile),
+  );
+
+  /// Shows the email alone until [profile] has loaded.
+  Widget _card(BuildContext context, Profile? profile) {
     final tokens = DocMeTokens.of(context);
     return ContentCard(
       child: Row(
         spacing: 16,
         children: [
           InitialsAvatar(
-            initials: Provider.initialsOf(SampleData.patientName),
+            initials: Provider.initialsOf(profile?.fullName ?? account.email),
             accent: DocMeAccent.primary,
             size: 60,
           ),
@@ -133,7 +143,7 @@ class _IdentityCard extends StatelessWidget {
               spacing: 3,
               children: [
                 Text(
-                  SampleData.patientName,
+                  profile?.fullName ?? account.email,
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
@@ -141,10 +151,12 @@ class _IdentityCard extends StatelessWidget {
                     color: tokens.ink,
                   ),
                 ),
-                Text(
-                  'Patient since March 2025',
-                  style: TextStyle(fontSize: 14, color: tokens.inkMuted),
-                ),
+                if (profile != null)
+                  Text(
+                    '${account.email}\n'
+                    'Member since ${formatMonth(profile.createdAt)}',
+                    style: TextStyle(fontSize: 14, color: tokens.inkMuted),
+                  ),
               ],
             ),
           ),

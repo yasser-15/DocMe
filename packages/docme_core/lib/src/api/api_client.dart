@@ -9,6 +9,7 @@ class ApiConfig {
   const ApiConfig({
     required this.baseUrl,
     this.timeout = const Duration(seconds: 30),
+    this.requireHttps = false,
   });
 
   /// `DOCME_API_BASE_URL` wins when set. Otherwise the development server on
@@ -24,11 +25,16 @@ class ApiConfig {
           defaultValue: 30,
         ),
       ),
+      requireHttps: const bool.fromEnvironment('dart.vm.product'),
     );
   }
 
   final String baseUrl;
   final Duration timeout;
+
+  /// Refuse to send anything unencrypted. On in release builds, because requests
+  /// carry passwords and health data.
+  final bool requireHttps;
 }
 
 class ApiClient {
@@ -40,6 +46,9 @@ class ApiClient {
 
   final ApiConfig _config;
   final http.Client _client;
+
+  /// Called with the token the server just rejected.
+  void Function(String token)? onUnauthorized;
 
   Future<Map<String, String>> _headers({String? token}) async {
     final headers = <String, String>{
@@ -164,8 +173,15 @@ class ApiClient {
 
   Future<Result<T>> _send<T>(
     Future<http.Response> Function() request,
-    T Function(Map<String, dynamic>)? mapper,
-  ) async {
+    T Function(Map<String, dynamic>)? mapper, {
+    String? token,
+  }) async {
+    if (_config.requireHttps && !_config.baseUrl.startsWith('https://')) {
+      return const Err(DocMeFailure(
+        kind: DocMeFailureKind.server,
+        message: 'This version of the app has no secure server address.',
+      ));
+    }
     final http.Response response;
     try {
       response = await request().timeout(_config.timeout);
@@ -185,6 +201,9 @@ class ApiClient {
         cause: e,
       ));
     }
+    if (response.statusCode == 401 && token != null) {
+      onUnauthorized?.call(token);
+    }
     return _handleResponse(response, mapper);
   }
 
@@ -200,6 +219,25 @@ class ApiClient {
           headers: await _headers(token: token),
         ),
         mapper,
+        token: token,
+      );
+
+  /// Reads `{"results": [...]}`, or a bare list. One unreadable item fails the
+  /// whole call rather than going missing without a word.
+  Future<Result<List<T>>> getList<T>(
+    String path, {
+    Map<String, dynamic>? queryParams,
+    String? token,
+    required T Function(Map<String, dynamic>) fromRow,
+  }) =>
+      get(
+        path,
+        queryParams: queryParams,
+        token: token,
+        mapper: (data) => [
+          for (final row in data['results']! as List)
+            fromRow(row as Map<String, dynamic>),
+        ],
       );
 
   Future<Result<T>> post<T>(
@@ -215,6 +253,32 @@ class ApiClient {
           body: body != null ? jsonEncode(body) : null,
         ),
         mapper,
+        token: token,
+      );
+
+  Future<Result<T>> put<T>(
+    String path, {
+    required Map<String, dynamic> body,
+    required String token,
+    required T Function(Map<String, dynamic>) mapper,
+  }) =>
+      _send(
+        () async => _client.put(
+          _buildUri(path),
+          headers: await _headers(token: token),
+          body: jsonEncode(body),
+        ),
+        mapper,
+        token: token,
+      );
+
+  Future<Result<void>> delete(String path, {required String token}) => _send(
+        () async => _client.delete(
+          _buildUri(path),
+          headers: await _headers(token: token),
+        ),
+        (_) {},
+        token: token,
       );
 
   void dispose() {
