@@ -1,12 +1,12 @@
 {
-    "name": "patient_app",
-    "short_name": "patient_app",
+    "name": "DocMe",
+    "short_name": "DocMe",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#EFF2EE",
+    "theme_color": "#EFF2EE",
+    "description": "Your personal health platform.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
