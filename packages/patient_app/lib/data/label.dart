@@ -39,7 +39,7 @@ class LabelMedicine {
 /// A medicine is recognised by its strength. Only when there is none at all is
 /// the largest text taken as the name; such a result has no strength.
 List<LabelMedicine> readLabel(List<PhotoLine> lines) {
-  final rows = _rows(lines);
+  final rows = photoRows(lines);
   final found = <({int row, String name, String strength, String rest})>[];
   for (final (i, row) in rows.indexed) {
     if (_aboutIngredients.hasMatch(row.text)) continue;
@@ -101,10 +101,10 @@ List<LabelMedicine> readLabel(List<PhotoLine> lines) {
   ];
 }
 
-typedef _Row = ({String text, double height});
+typedef PhotoRow = ({String text, double height});
 
 /// Text next to each other becomes one row, from top to bottom.
-List<_Row> _rows(List<PhotoLine> lines) {
+List<PhotoRow> photoRows(List<PhotoLine> lines) {
   final rows = <List<PhotoLine>>[];
   for (final line in [
     ...lines,

@@ -14,6 +14,10 @@ String formatTime(BuildContext context, DateTime instant) {
 String formatDay(DateTime instant) =>
     DateFormat('EEE d MMM').format(instant.toLocal());
 
+/// "5 December 1983".
+String formatDate(DateTime instant) =>
+    DateFormat('d MMMM y').format(instant.toLocal());
+
 /// "November 2026".
 String formatMonth(DateTime instant) =>
     DateFormat.yMMMM().format(instant.toLocal());

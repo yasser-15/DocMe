@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest import mock
 
 from django.core.cache import cache
@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from care.models import OpeningTime, Provider, Service, Specialty, VisitMode
+from records.models import MedicalFile
 
 PASSWORD = "correct-horse-battery"
 
@@ -81,6 +82,25 @@ def add_appointment(service, patient, starts_at, **fields):
             "currency": service.currency,
             **fields,
         },
+    )
+
+
+MEDICAL_FILE_SECRETS = ["U1234567", "Hidden street", "Asthma", "Penicillin", "Metformin"]
+
+
+def add_medical_file(patient):
+    """Holds every one of MEDICAL_FILE_SECRETS."""
+    patient.medical_history.create(kind="condition", title="Asthma")
+    patient.medical_history.create(kind="allergy", title="Penicillin")
+    patient.medicines.create(name="Metformin", times=["08:00"], started_at=MONDAY)
+    MedicalFile.objects.create(
+        patient=patient,
+        country="MAR",
+        id_number="U1234567",
+        surname="Example",
+        given_names="Ann",
+        birth_date=date(1983, 12, 5),
+        address="Hidden street",
     )
 
 

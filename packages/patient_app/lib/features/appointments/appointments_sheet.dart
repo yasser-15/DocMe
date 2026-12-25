@@ -32,11 +32,26 @@ Future<void> showAppointments(
             for (final appointment in upcoming)
               AppointmentCard(
                 appointment: appointment,
-                footer: DocMeButton.quiet(
-                  context,
-                  label: 'Cancel appointment',
-                  onTap: () =>
-                      _confirmCancel(context, appointments, appointment),
+                footer: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    if (appointment.reason case final reason?
+                        when reason.isNotEmpty)
+                      Text(
+                        'You told the clinic:\n$reason',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: DocMeTokens.of(context).ink,
+                        ),
+                      ),
+                    DocMeButton.quiet(
+                      context,
+                      label: 'Cancel appointment',
+                      onTap: () =>
+                          _confirmCancel(context, appointments, appointment),
+                    ),
+                  ],
                 ),
               ),
           ],

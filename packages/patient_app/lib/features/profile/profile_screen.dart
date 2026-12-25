@@ -4,13 +4,16 @@ import 'package:flutter/cupertino.dart';
 
 import '../../app/formats.dart';
 import '../../app/not_available.dart';
+import '../../app/result_builder.dart';
 import '../../data/backend.dart';
 import '../../data/health_controller.dart';
 import '../health/health_section.dart';
 import '../records/health_platform.dart';
+import '../records/identity_page.dart';
+import '../records/medical_file_page.dart';
 import '../settings/settings_page.dart';
 
-/// Identity, coverage, connected sources, and data controls.
+/// Identity, medical file, coverage, connected sources, and data controls.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.account, required this.health});
 
@@ -26,6 +29,12 @@ class ProfileScreen extends StatelessWidget {
       children: [
         _IdentityCard(account: account),
 
+        const SectionHeader('Medical file'),
+        ListenableBuilder(
+          listenable: account.record,
+          builder: (context, _) => _medicalFile(context),
+        ),
+
         const SectionHeader('App'),
         ContentGroup(
           children: [
@@ -33,9 +42,14 @@ class ProfileScreen extends StatelessWidget {
               icon: CupertinoIcons.gear_solid,
               accent: DocMeAccent.neutral,
               title: 'Settings',
-              subtitle: 'Appearance, time, distance and home address',
+              subtitle: 'Notifications, calendar, appearance and home address',
               onTap: () => Navigator.of(context).push(
-                CupertinoPageRoute<void>(builder: (_) => const SettingsPage()),
+                CupertinoPageRoute<void>(
+                  builder: (_) => SettingsPage(
+                    alerts: account.alerts,
+                    calendar: account.calendar,
+                  ),
+                ),
               ),
             ),
           ],
@@ -109,6 +123,43 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         DocMeButton.quiet(context, label: 'Sign out', onTap: account.signOut),
+      ],
+    );
+  }
+
+  Widget _medicalFile(BuildContext context) {
+    final record = account.record;
+    if (!record.isLoaded) {
+      final failure = record.failure;
+      return ContentCard(
+        child: failure == null
+            ? const CupertinoActivityIndicator()
+            : LoadFailure(failure: failure, onRetry: account.refresh),
+      );
+    }
+    final file = record.file;
+    return ContentGroup(
+      children: [
+        if (file == null)
+          ContentTile(
+            icon: CupertinoIcons.creditcard_fill,
+            accent: DocMeAccent.primary,
+            title: 'Create your medical file',
+            subtitle: 'Take a photo of your identity card, or type it in',
+            onTap: () => editIdentity(context, record, account.photos),
+          )
+        else
+          ContentTile(
+            icon: CupertinoIcons.folder_fill,
+            accent: DocMeAccent.primary,
+            title: file.fullName,
+            subtitle: 'Number ${file.idNumber}, ${ageLabel(file, record.now)}',
+            onTap: () => Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                builder: (_) => MedicalFilePage(account: account),
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -9,8 +9,10 @@ import '../../app/result_builder.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../../data/location.dart';
+import '../appointments/calendar_offer.dart';
 import '../settings/home_address.dart';
 import 'booking_section.dart';
+import 'problem_section.dart';
 import 'provider_facts.dart';
 
 /// Who the provider is, what patients say, and when they can be seen.
@@ -25,7 +27,11 @@ class ProviderPage extends StatefulWidget {
 }
 
 class _ProviderPageState extends State<ProviderPage> {
+  final _problemKey = GlobalKey();
   final _bookingKey = GlobalKey();
+
+  /// What the visit is for. Nothing is sent while it is empty.
+  String _problem = '';
   late ServiceOffering _service = widget.listing.services.first;
   DateTime? _start;
   bool _sending = false;
@@ -33,8 +39,9 @@ class _ProviderPageState extends State<ProviderPage> {
   /// Counts reloads of the open times.
   int _attempt = 0;
 
+  /// The next thing to answer.
   void _showBooking() => Scrollable.ensureVisible(
-    _bookingKey.currentContext!,
+    (_problem.isEmpty ? _problemKey : _bookingKey).currentContext!,
     // Leaves room for the app bar the page scrolls under.
     alignment: 0.15,
     duration: const Duration(milliseconds: 300),
@@ -48,6 +55,7 @@ class _ProviderPageState extends State<ProviderPage> {
     final result = await widget.account.appointments.request(
       service,
       start,
+      reason: _problem,
       address: service.visitMode == VisitMode.homeVisit
           ? SettingsScope.of(context).homeAddress
           : null,
@@ -66,6 +74,8 @@ class _ProviderPageState extends State<ProviderPage> {
               '${clinic == null || clinic.isEmpty ? 'The clinic' : clinic} '
               'still has to confirm it. You’ll find it on Today.',
         );
+        if (!mounted) return;
+        await offerCalendar(context, widget.account);
         if (mounted) Navigator.of(context).pop();
       case Err(:final failure):
         // Someone else may have taken the time, so load what is left.
@@ -110,19 +120,28 @@ class _ProviderPageState extends State<ProviderPage> {
               ),
       ),
     ];
-    final booking = BookingSection(
-      key: _bookingKey,
-      account: widget.account,
-      services: listing.services,
-      service: _service,
-      attempt: _attempt,
-      start: _start,
-      onService: (service) => setState(() {
-        _service = service;
-        _start = null;
-      }),
-      onStart: (start) => setState(() => _start = start),
-    );
+    final booking = [
+      // Empty, because a section taller than the screen would scroll its own
+      // title out of view.
+      SizedBox(key: _problemKey),
+      ProblemSection(
+        specialtySlug: listing.provider.specialtySlug,
+        onChanged: (problem) => setState(() => _problem = problem),
+      ),
+      SizedBox(key: _bookingKey),
+      BookingSection(
+        account: widget.account,
+        services: listing.services,
+        service: _service,
+        attempt: _attempt,
+        start: _start,
+        onService: (service) => setState(() {
+          _service = service;
+          _start = null;
+        }),
+        onStart: (start) => setState(() => _start = start),
+      ),
+    ];
 
     Widget column(List<Widget> children) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,11 +166,11 @@ class _ProviderPageState extends State<ProviderPage> {
             spacing: 24,
             children: [
               Expanded(child: column(about)),
-              Expanded(child: booking),
+              Expanded(child: column(booking)),
             ],
           )
         else
-          column([...about, booking]),
+          column([...about, ...booking]),
       ],
     );
   }
@@ -182,6 +201,8 @@ class _ProviderPageState extends State<ProviderPage> {
             // With two columns the times are already in view.
             onTap: twoColumns ? null : _showBooking,
           )
+        : _problem.isEmpty
+        ? DocMeButton(label: 'Say what the problem is', onTap: _showBooking)
         : needsAddress
         ? DocMeButton(
             label: 'Add your address',

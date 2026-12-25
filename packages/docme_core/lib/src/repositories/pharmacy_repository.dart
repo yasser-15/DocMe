@@ -31,36 +31,37 @@ class PharmacyRepository {
 
   /// Sending the same [requestId], a UUID, again returns the first order
   /// instead of placing another. [address] is for delivery; null means the
-  /// patient collects it.
+  /// patient collects it. The pharmacy reads [reason], what the medicines are
+  /// for, which may be empty.
   Future<Result<MedicineOrder>> order(
     AuthSession session, {
     required String requestId,
     required Pharmacy pharmacy,
     required Uint8List photo,
     List<String> items = const [],
+    String reason = '',
     String? address,
-  }) =>
-      _api.post(
-        '/api/orders/',
-        body: {
-          'request_id': requestId,
-          'pharmacy_id': pharmacy.id,
-          'photo': base64Encode(photo),
-          'items': items,
-          'delivery': address != null,
-          'address': address ?? '',
-        },
-        token: session.token,
-        mapper: MedicineOrder.fromRow,
-      );
+  }) => _api.post(
+    '/api/orders/',
+    body: {
+      'request_id': requestId,
+      'pharmacy_id': pharmacy.id,
+      'photo': base64Encode(photo),
+      'items': items,
+      'reason': reason,
+      'delivery': address != null,
+      'address': address ?? '',
+    },
+    token: session.token,
+    mapper: MedicineOrder.fromRow,
+  );
 
   Future<Result<MedicineOrder>> cancel(
     AuthSession session,
     MedicineOrder order,
-  ) =>
-      _api.post(
-        '/api/orders/${order.id}/cancel/',
-        token: session.token,
-        mapper: MedicineOrder.fromRow,
-      );
+  ) => _api.post(
+    '/api/orders/${order.id}/cancel/',
+    token: session.token,
+    mapper: MedicineOrder.fromRow,
+  );
 }

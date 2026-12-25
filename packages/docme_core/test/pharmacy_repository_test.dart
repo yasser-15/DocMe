@@ -28,6 +28,7 @@ const _orderRow = {
   'id': 'o1',
   'status': 'requested',
   'items': ['Metformin 500 mg'],
+  'reason': 'Diabetes',
   'delivery': true,
   'address': '1 Main Street',
   'pharmacy_note': '',
@@ -87,6 +88,7 @@ void main() {
       final order = result.valueOrNull!.single;
       expect(order.status, OrderStatus.requested);
       expect(order.items, ['Metformin 500 mg']);
+      expect(order.reason, 'Diabetes');
       expect(order.pharmacy.name, 'Acacia Pharmacy');
       expect(order.createdAt, DateTime.utc(2026, 9, 15, 6));
     });
@@ -107,6 +109,7 @@ void main() {
         pharmacy: Pharmacy.fromRow(_pharmacyRow),
         photo: Uint8List.fromList([1, 2, 3]),
         items: ['Metformin 500 mg'],
+        reason: 'Diabetes',
         address: '1 Main Street',
       );
       expect(sent.single.url.path, '/api/orders/');
@@ -115,12 +118,13 @@ void main() {
         'pharmacy_id': 'p1',
         'photo': 'AQID',
         'items': ['Metformin 500 mg'],
+        'reason': 'Diabetes',
         'delivery': true,
         'address': '1 Main Street',
       });
     });
 
-    test('without an address the patient collects it', () async {
+    test('without an address or a reason the patient collects it', () async {
       await repository(_orderRow, status: 201).order(
         _session,
         requestId: 'r1',
@@ -129,6 +133,7 @@ void main() {
       );
       final body = jsonDecode(sent.single.body) as Map;
       expect((body['delivery'], body['address']), (false, ''));
+      expect(body['reason'], '');
     });
 
     test('cancel addresses one order', () async {

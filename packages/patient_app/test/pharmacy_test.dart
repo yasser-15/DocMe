@@ -48,8 +48,11 @@ Future<void> _scrollAndTap(WidgetTester tester, String text) async {
 
 Future<void> _tapOn(WidgetTester tester, Finder target) async {
   // In the middle, where no bar covers it.
-  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
-  await tester.pumpAndSettle();
+  // Twice, because the length of a page is a guess until its end was built.
+  for (var i = 0; i < 2; i++) {
+    await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+    await tester.pumpAndSettle();
+  }
   await tester.tap(target);
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull);
@@ -215,7 +218,7 @@ void main() {
       // Correct one and drop the other.
       await _tap(tester, 'Amoxicillin 500 mg');
       await tester.enterText(
-        find.byType(CupertinoTextField),
+        find.byType(CupertinoTextField).last,
         'Amoxicillin 250 mg',
       );
       await _tap(tester, 'Done');
@@ -262,7 +265,7 @@ void main() {
         } else if (request.method == 'POST') {
           expect((jsonDecode(request.body) as Map).keys, {
             'request_id', 'pharmacy_id', 'photo', //
-            'items', 'delivery', 'address',
+            'items', 'reason', 'delivery', 'address',
           });
         }
       }
@@ -274,9 +277,10 @@ void main() {
       Locate? locate,
       Map<String, Object> settings = const {},
       List<Map<String, Object?>>? pharmacies,
+      List<Map<String, Object?>> history = const [],
     }) async {
       resize(tester, _tallPhone);
-      final server = FakeServer();
+      final server = FakeServer()..history.addAll(history);
       if (pharmacies != null) {
         server.pharmacies
           ..clear()
@@ -287,6 +291,7 @@ void main() {
         locate: locate,
         photos: FakePhotos(lines),
       );
+      await account.record.load();
       await pumpScreen(
         tester,
         OrderPage(account: account),
@@ -294,6 +299,59 @@ void main() {
       );
       return server;
     }
+
+    Map<String, Object?> entry(String kind, String title) => {
+      'id': title,
+      'kind': kind,
+      'title': title,
+      'notes': 'Secret note',
+      'year': 2001,
+      'created_at': '2026-01-01T00:00:00Z',
+    };
+
+    testWidgets('says what it is for, and nothing else from the file', (
+      tester,
+    ) async {
+      final server = await open(
+        tester,
+        history: [
+          entry('condition', 'Asthma'),
+          entry('condition', 'Diabetes'),
+          entry('allergy', 'Penicillin'),
+        ],
+      );
+      await _photograph(tester);
+      expect(find.text('Penicillin'), findsNothing);
+      await _tap(tester, 'Asthma');
+      await _tap(tester, 'Diabetes');
+      await tester.enterText(find.byType(CupertinoTextField), ' High sugar ');
+      await _tap(tester, 'Baobab Pharmacy');
+      await _tap(tester, 'Send order');
+      expect(find.textContaining('what it is for'), findsOneWidget);
+      await _tap(tester, 'Send order');
+      final request = server.requests.singleWhere(
+        (r) => r.method == 'POST' && r.url.path == '/api/orders/',
+      );
+      expect(
+        (jsonDecode(request.body) as Map)['reason'],
+        'Diabetes\nHigh sugar',
+      );
+      for (final secret in ['Asthma', 'Penicillin', 'Secret note', '2001']) {
+        expect(request.body, isNot(contains(secret)));
+      }
+    });
+
+    testWidgets('what it is for can be left out or taken back', (tester) async {
+      final server = await open(tester, history: [entry('condition', 'Gout')]);
+      await _photograph(tester);
+      await _tap(tester, 'Gout');
+      await _tap(tester, 'Gout');
+      await _tap(tester, 'Baobab Pharmacy');
+      await _tap(tester, 'Send order');
+      expect(find.textContaining('what it is for'), findsNothing);
+      await _tap(tester, 'Send order');
+      expect(_posted(server, '/api/orders/').single['reason'], '');
+    });
 
     testWidgets('can be sent when nothing could be read', (tester) async {
       final server = await open(tester, lines: const ['~~ scribble ~~']);
@@ -316,7 +374,10 @@ void main() {
       expect(_posted(server, '/api/orders/'), isEmpty);
 
       await _tap(tester, 'Send order');
-      await tester.enterText(find.byType(CupertinoTextField), '1 Main Street');
+      await tester.enterText(
+        find.byType(CupertinoTextField).last,
+        '1 Main Street',
+      );
       await _tap(tester, 'Save');
       expect(find.textContaining('your address'), findsOneWidget);
       await _tap(tester, 'Send order');
@@ -419,8 +480,17 @@ void main() {
     ) async {
       final server = FakeServer();
       server.orders.addAll([
-        demoOrder(status: 'confirmed', note: 'UGX 40,000, from 17:00'),
-        demoOrder(id: 'o2', status: 'completed', items: ['Aspirin 100 mg']),
+        demoOrder(
+          status: 'confirmed',
+          note: 'UGX 40,000, from 17:00',
+          reason: 'Diabetes',
+        ),
+        demoOrder(
+          id: 'o2',
+          status: 'completed',
+          items: ['Aspirin 100 mg'],
+          reason: 'Heart',
+        ),
       ]);
       await pumpScreen(tester, shellFor(server));
       final confirmed = find.descendant(
@@ -430,8 +500,15 @@ void main() {
       expect(confirmed, findsOneWidget);
       expect(find.textContaining('UGX 40,000'), findsOneWidget);
       expect(find.text('Aspirin 100 mg'), findsNothing);
+      expect(find.textContaining('Diabetes'), findsNothing);
 
       await _tapOn(tester, confirmed);
+      for (final reason in ['Diabetes', 'Heart']) {
+        expect(
+          find.text('You told the pharmacy it is for:\n$reason'),
+          findsOneWidget,
+        );
+      }
       expect(find.text('Aspirin 100 mg'), findsOneWidget);
       expect(find.text('Cancel order'), findsOneWidget);
       await _tap(tester, 'Cancel order');
@@ -489,8 +566,21 @@ void main() {
       fit(tester);
       final server = FakeServer()
         ..orders.add(
-          demoOrder(delivery: true, address: '1 Main Street', note: 'At 5'),
-        );
+          demoOrder(
+            delivery: true,
+            address: '1 Main Street',
+            note: 'At 5',
+            reason: 'High blood pressure',
+          ),
+        )
+        ..history.add({
+          'id': 'h1',
+          'kind': 'condition',
+          'title': 'A condition with a name as long as they come, ' * 2,
+          'notes': '',
+          'year': null,
+          'created_at': '2026-01-01T00:00:00Z',
+        });
       final photos = FakePhotos(_prescription);
       await pumpScreen(tester, shellFor(server, locate: _here, photos: photos));
       await _scrollAndTap(tester, 'Order meds');

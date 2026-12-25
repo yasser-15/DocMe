@@ -11,6 +11,9 @@ class DocMeTextField extends StatelessWidget {
     this.keyboard,
     this.capitalization = TextCapitalization.none,
     this.obscure = false,
+    this.maxLength,
+    this.maxLines = 1,
+    this.onChanged,
     this.onSubmitted,
   });
 
@@ -20,6 +23,11 @@ class DocMeTextField extends StatelessWidget {
   final TextInputType? keyboard;
   final TextCapitalization capitalization;
   final bool obscure;
+  final int? maxLength;
+
+  /// Grows from one line up to this many, where Enter starts a new line.
+  final int maxLines;
+  final VoidCallback? onChanged;
 
   /// Set on the last field; the others move to the next one.
   final VoidCallback? onSubmitted;
@@ -36,7 +44,13 @@ class DocMeTextField extends StatelessWidget {
       obscureText: obscure,
       autocorrect: false,
       enableSuggestions: !obscure,
-      textInputAction: onSubmitted == null
+      maxLength: maxLength,
+      minLines: 1,
+      maxLines: maxLines,
+      onChanged: onChanged == null ? null : (_) => onChanged!(),
+      textInputAction: maxLines > 1
+          ? TextInputAction.newline
+          : onSubmitted == null
           ? TextInputAction.next
           : TextInputAction.done,
       onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),

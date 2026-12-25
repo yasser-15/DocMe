@@ -6,6 +6,7 @@ import '../../app/formats.dart';
 import '../../app/not_available.dart';
 import '../../app/photo_card.dart';
 import '../../app/text_field.dart';
+import '../../app/wheel_sheet.dart';
 import '../../data/label.dart';
 import '../../data/medicine_controller.dart';
 import '../../data/photo_reader.dart';
@@ -302,44 +303,16 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
 /// The chosen `HH:MM`, or null when closed without choosing.
 Future<String?> _showTimePicker(BuildContext context, String initial) {
-  final tokens = DocMeTokens.of(context);
   var picked = initial;
-  return showCupertinoModalPopup<String>(
-    context: context,
-    builder: (context) => ColoredBox(
-      color: tokens.surface,
-      child: SafeArea(
-        top: false,
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 200,
-                  child: CupertinoDatePicker(
-                    mode: CupertinoDatePickerMode.time,
-                    use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-                    initialDateTime: DateTime.parse('2024-01-01 $initial'),
-                    onDateTimeChanged: (value) =>
-                        picked = value.toIso8601String().substring(11, 16),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: DocMeButton(
-                    label: 'Done',
-                    onTap: () => Navigator.of(context).pop(picked),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+  return showWheel(
+    context,
+    wheel: CupertinoDatePicker(
+      mode: CupertinoDatePickerMode.time,
+      use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+      initialDateTime: DateTime.parse('2024-01-01 $initial'),
+      onDateTimeChanged: (value) =>
+          picked = value.toIso8601String().substring(11, 16),
     ),
+    picked: () => picked,
   );
 }

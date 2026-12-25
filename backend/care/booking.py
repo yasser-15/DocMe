@@ -63,7 +63,7 @@ def open_starts(service, patient, days):
     return sorted(starts)
 
 
-def book(patient, service_id, starts_at, reason="", address=""):
+def book(patient, service_id, starts_at, reason, address=""):
     """Books the time, or raises TimeNotAvailable or Service.DoesNotExist."""
     try:
         with transaction.atomic():

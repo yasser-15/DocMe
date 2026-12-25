@@ -7,6 +7,7 @@ import 'package:patient_app/app/home_shell.dart';
 import 'package:patient_app/app/patient_app.dart';
 import 'package:patient_app/data/app_settings.dart';
 import 'package:patient_app/data/backend.dart';
+import 'package:patient_app/data/phone_calendar.dart';
 import 'package:patient_app/features/account/sign_in_page.dart';
 import 'package:patient_app/features/home/home_screen.dart';
 import 'package:patient_app/features/settings/settings_page.dart';
@@ -20,6 +21,8 @@ void main() {
     FakeServer? server,
     bool signedIn = true,
     Map<String, Object> saved = const {},
+    FakeAlerts? alerts,
+    FakeCalendar? calendar,
   }) async {
     final settings = await settingsWith(saved);
     final store = InMemorySessionStore();
@@ -29,6 +32,8 @@ void main() {
       store: store,
       locate: ({required ask}) async => null,
       health: FakeHealth.full(),
+      alerts: alerts ?? FakeAlerts(),
+      calendar: calendar ?? FakeCalendar(granted: CalendarAccess.unsupported),
     );
     await backend.auth.restore();
     await tester.pumpWidget(PatientApp(settings: settings, backend: backend));
@@ -123,12 +128,20 @@ void main() {
 
   group('signing out', () {
     testWidgets(
-      'returns to sign-in and forgets the address and the health app',
+      'returns to sign-in and forgets the address, health app, reminders and visits',
       (tester) async {
         resize(tester, const Size(390, 1900));
+        final alerts = FakeAlerts();
+        final calendar = FakeCalendar(granted: CalendarAccess.on);
         final (settings, store) = await pumpApp(
           tester,
+          server: FakeServer()..orders.add(demoOrder()),
+          alerts: alerts,
+          calendar: calendar,
           saved: {
+            'docme.calendar_on': true,
+            // Has not taken place yet, whatever day the test runs.
+            'docme.calendar_entries': ['a9 4102444800000 e9'],
             'docme.home_address': '5 Acacia Ave',
             'docme.health_connected': true,
           },
@@ -141,6 +154,11 @@ void main() {
         expect(find.byType(HomeShell), findsNothing);
         expect(settings.homeAddress, isEmpty);
         expect(settings.healthConnected, isFalse);
+        expect(alerts.cleared, 1);
+        expect(calendar.entries, isNull);
+        expect(settings.calendarOn, isNull);
+        expect(await settings.readCalendarEntries(), isEmpty);
+        expect(await settings.readOrderStatuses(), isEmpty);
         expect(await store.read(), isNull);
       },
     );

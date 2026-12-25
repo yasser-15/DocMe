@@ -388,8 +388,12 @@ immediately or at the wrong wall-clock time. Android additionally needs
 | D9 | Health sync additive, never blocking | Declining permissions must never lock a user out |
 | D10 | Video and home visits are bookable next to clinic visits | Providers offer all three. The clinic receives the request; video calling itself is not built. |
 | D11 | Django instead of Supabase and Docker (replaces D2, D8) | One Python server to run and read. Access rules live in the views and are tested per endpoint; the Django admin is the interim clinic console. |
-| D12 | Patients enter their own medicines; health readings stay on the phone | Works without a prescriber, and the server holds no readings it does not need. Reminders (M3) are not built. |
+| D12 | Patients enter their own medicines; health readings stay on the phone | Works without a prescriber, and the server holds no readings it does not need. Reminders: see D14. |
 | D13 | Labels and prescriptions are read on the phone; pharmacies come from OpenStreetMap and only take orders once they agree | No API key, and photos stay private until an order is sent. Orders are paid at the pharmacy. |
+| D14 | Dose reminders are planned on the phone; order news comes from a background check, at most every 15 minutes | Works offline and needs no Firebase or Apple push account. A real push would make order news instant. |
+| D15 | A medical file per patient, tied to the number on their identity card and read from it on the phone | One file that can later be linked to the state. Until the state confirms identities, the number is only a label: it gives nobody access, and the card photos never leave the phone. Before launch in Morocco this needs prior authorisation from the CNDP (law 09-08). |
+| D16 | The patient says what a visit is for (required) or an order is for (optional); the clinic and the pharmacy see that and nothing from the medical file | The doctor can prepare, and the patient decides what is shared. DocMe passes it on and suggests no diagnosis. |
+| D17 | Confirmed visits go into a DocMe calendar on the phone, with reminders a day and an hour before; the entry has the doctor and the place only | Asked once, can be turned off. A calendar may be shared or shown on a lock screen, so it says nothing about the problem or the specialty. |
 
 ---
 

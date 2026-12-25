@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../app/formats.dart';
 import '../../app/result_builder.dart';
+import '../../app/select_chip.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../appointments/visit_mode_icon.dart';
@@ -195,7 +196,7 @@ class _TimePickerState extends State<_TimePicker> {
             runSpacing: 8,
             children: [
               for (final start in starts)
-                _TimeChip(
+                SelectChip(
                   label: formatTime(context, start),
                   selected: start == widget.start,
                   onTap: () => widget.onStart(start),
@@ -357,47 +358,6 @@ class _DayCell extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TimeChip extends StatelessWidget {
-  const _TimeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = DocMeTokens.of(context);
-    const radius = BorderRadius.all(Radius.circular(22));
-    return Pressable(
-      onTap: onTap,
-      selected: selected,
-      borderRadius: radius,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 44, minWidth: 88),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: selected ? tokens.action : tokens.surface,
-          borderRadius: radius,
-          border: Border.all(color: tokens.hairline),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: selected ? tokens.onAction : tokens.ink,
           ),
         ),
       ),

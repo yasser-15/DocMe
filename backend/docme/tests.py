@@ -86,6 +86,11 @@ class ApiShapeTests(TestCase):
         ("get", "/api/orders/"),
         ("post", "/api/orders/"),
         ("post", "/api/orders/00000000-0000-0000-0000-000000000000/cancel/"),
+        ("get", "/api/record/"),
+        ("put", "/api/record/file/"),
+        ("delete", "/api/record/file/"),
+        ("post", "/api/record/history/"),
+        ("delete", "/api/record/history/00000000-0000-0000-0000-000000000000/"),
     ]
 
     def test_every_endpoint_needs_a_token(self):
@@ -108,6 +113,7 @@ class ApiShapeTests(TestCase):
             ("delete", "/api/medicines/not-a-uuid/"),
             ("post", "/api/medicines/not-a-uuid/stop/"),
             ("post", "/api/orders/not-a-uuid/cancel/"),
+            ("delete", "/api/record/history/not-a-uuid/"),
         ):
             with self.subTest(url=url):
                 response = getattr(client, method)(url)

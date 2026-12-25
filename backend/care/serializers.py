@@ -6,6 +6,8 @@ from rest_framework import serializers
 from .booking import HORIZON_DAYS
 from .models import Appointment, Provider, Review, Service, Specialty, VisitMode
 
+NO_REASON = "Say what the problem is."
+
 
 class SpecialtySerializer(serializers.ModelSerializer):
     class Meta:
@@ -144,7 +146,12 @@ class AwareDateTimeField(serializers.DateTimeField):
 class BookingSerializer(serializers.Serializer):
     service_id = serializers.UUIDField()
     starts_at = AwareDateTimeField(default_timezone=UTC)
-    reason = serializers.CharField(max_length=1000, default="", allow_blank=True)
+    # What the patient wants to be seen for. The clinic sees this and nothing from
+    # the medical file.
+    reason = serializers.CharField(
+        max_length=1000,
+        error_messages={"required": NO_REASON, "blank": NO_REASON, "null": NO_REASON},
+    )
     address = serializers.CharField(max_length=500, default="", allow_blank=True)
 
     def validate(self, data):

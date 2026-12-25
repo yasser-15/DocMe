@@ -46,12 +46,14 @@ class AppointmentController extends ChangeNotifier {
   Future<Result<Appointment>> request(
     ServiceOffering service,
     DateTime start, {
+    required String reason,
     String? address,
   }) async => _apply(
     await _repository.request(
       _session,
       service: service,
       startsAt: start,
+      reason: reason,
       address: address,
     ),
   );

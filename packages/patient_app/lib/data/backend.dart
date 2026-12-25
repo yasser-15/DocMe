@@ -1,13 +1,18 @@
 import 'package:docme_core/docme_core.dart';
 import 'package:flutter/foundation.dart';
 
+import 'alerts.dart';
 import 'appointment_controller.dart';
+import 'device_alerts.dart';
+import 'device_calendar.dart';
 import 'device_health.dart';
 import 'health_source.dart';
 import 'location.dart';
 import 'medicine_controller.dart';
 import 'order_controller.dart';
+import 'phone_calendar.dart';
 import 'photo_reader.dart';
+import 'record_controller.dart';
 
 /// Where the app's data comes from: the server, and the phone itself.
 class Backend {
@@ -17,6 +22,8 @@ class Backend {
     Locate locate = locateDevice,
     HealthSource? health,
     PhotoReader? photos,
+    Alerts? alerts,
+    PhoneCalendar? calendar,
   }) => Backend._(
     api ??
         ApiClient(
@@ -32,6 +39,8 @@ class Backend {
     locate,
     health ?? DeviceHealth(),
     photos ?? DevicePhotoReader(),
+    alerts ?? DeviceAlerts(),
+    calendar ?? DevicePhoneCalendar(),
   );
 
   Backend._(
@@ -40,12 +49,15 @@ class Backend {
     this.locate,
     this.health,
     this.photos,
+    this.alerts,
+    this.calendar,
   ) : auth = AuthRepository(api: api, store: store),
       discovery = DiscoveryRepository(api: api),
       appointments = AppointmentRepository(api: api),
       medicines = MedicineRepository(api: api),
       pharmacies = PharmacyRepository(api: api),
-      profiles = ProfileRepository(api: api);
+      profiles = ProfileRepository(api: api),
+      records = RecordRepository(api: api);
 
   final AuthRepository auth;
   final DiscoveryRepository discovery;
@@ -53,9 +65,12 @@ class Backend {
   final MedicineRepository medicines;
   final PharmacyRepository pharmacies;
   final ProfileRepository profiles;
+  final RecordRepository records;
   final Locate locate;
   final HealthSource health;
   final PhotoReader photos;
+  final Alerts alerts;
+  final PhoneCalendar calendar;
 }
 
 /// Everything the screens need for the signed-in user.
@@ -71,7 +86,13 @@ class Account {
         _session,
         clock: clock,
       ),
-      orders = OrderController(_backend.pharmacies, _session, clock: clock);
+      orders = OrderController(_backend.pharmacies, _session, clock: clock),
+      record = RecordController(
+        _backend.records,
+        _backend.appointments,
+        _session,
+        clock: clock,
+      );
 
   /// How far ahead appointments can be picked.
   static const bookingWeeks = 4;
@@ -81,6 +102,7 @@ class Account {
   final AppointmentController appointments;
   final MedicineController medicines;
   final OrderController orders;
+  final RecordController record;
 
   /// Null until loaded.
   final profile = ValueNotifier<Profile?>(null);
@@ -92,13 +114,18 @@ class Account {
 
   PhotoReader get photos => _backend.photos;
 
+  Alerts get alerts => _backend.alerts;
+
+  PhoneCalendar get calendar => _backend.calendar;
+
   bool _disposed = false;
 
   Future<void> refresh() async {
-    final (_, _, _, loaded) = await (
+    final (_, _, _, _, loaded) = await (
       appointments.load(),
       medicines.load(),
       orders.load(),
+      record.load(),
       _backend.profiles.load(_session),
     ).wait;
     if (!_disposed) profile.value = loaded.valueOrNull ?? profile.value;
@@ -135,6 +162,7 @@ class Account {
     appointments.dispose();
     medicines.dispose();
     orders.dispose();
+    record.dispose();
     profile.dispose();
     location.dispose();
   }

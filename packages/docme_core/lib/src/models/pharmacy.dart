@@ -73,6 +73,7 @@ class MedicineOrder {
     required this.items,
     required this.delivery,
     required this.createdAt,
+    this.reason = '',
     this.address = '',
     this.pharmacyNote = '',
   });
@@ -84,6 +85,9 @@ class MedicineOrder {
   /// As the patient checked them, such as "Metformin 500 mg". Empty when the
   /// pharmacy has to read them from the photo.
   final List<String> items;
+
+  /// What it is for, in the patient's words. Empty when they did not say.
+  final String reason;
 
   /// False means the patient collects it.
   final bool delivery;
@@ -98,6 +102,7 @@ class MedicineOrder {
     status: OrderStatus.parse(row['status']),
     pharmacy: Pharmacy.fromRow(row['pharmacy']! as Map<String, dynamic>),
     items: (row['items']! as List).cast<String>().toList(),
+    reason: row['reason'] as String? ?? '',
     delivery: row['delivery']! as bool,
     address: row['address'] as String? ?? '',
     pharmacyNote: row['pharmacy_note'] as String? ?? '',

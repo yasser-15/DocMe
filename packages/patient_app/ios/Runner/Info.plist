@@ -8,10 +8,22 @@
 	<string>Takes photos of medicine labels and prescriptions. The text is read on this device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Lets you choose a photo of a medicine label or prescription.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Adds your confirmed visits to a DocMe calendar and reminds you before them. Your other calendars are not read or changed.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Adds your confirmed visits to a DocMe calendar and reminds you before them. Your other calendars are not read or changed.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Shows your steps, sleep, heart rate, blood pressure, blood glucose and weight in charts. The readings stay on this device.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>DocMe only reads from Apple Health. It does not add or change anything there.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.docme.patientApp.orders</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

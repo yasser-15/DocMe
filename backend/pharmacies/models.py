@@ -54,6 +54,9 @@ class MedicineOrder(models.Model):
     request_id = models.UUIDField()
     status = models.CharField(max_length=10, choices=Status, default=Status.REQUESTED)
     items = models.JSONField(default=list, blank=True)
+    reason = models.TextField(
+        "what it is for", blank=True, help_text="In the patient's own words. Not checked."
+    )
     delivery = models.BooleanField()
     address = models.TextField(blank=True)
     pharmacy_note = models.TextField(

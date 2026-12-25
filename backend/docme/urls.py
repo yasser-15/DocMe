@@ -9,6 +9,7 @@ urlpatterns = [
     path("api/", include("care.urls")),
     path("api/", include("medicines.urls")),
     path("api/", include("pharmacies.urls")),
+    path("api/", include("records.urls")),
     # Django's own 404 page is HTML. This also catches ids that are not UUIDs.
     re_path(r"^api/", not_found),
 ]

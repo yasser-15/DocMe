@@ -20,6 +20,12 @@ class OrderController extends ChangeNotifier {
   List<MedicineOrder> get orders => _orders;
   List<MedicineOrder> _orders = const [];
 
+  bool get isLoaded => _isLoaded;
+  bool _isLoaded = false;
+
+  /// Whether a pharmacy still has something to do.
+  bool get hasOpen => _orders.any((order) => order.status.isOpen);
+
   /// What the user is waiting for, and what a pharmacy declined this week.
   List<MedicineOrder> get current => [
     for (final order in _orders)
@@ -35,6 +41,7 @@ class OrderController extends ChangeNotifier {
     if (_disposed) return;
     if (result case Ok(:final value)) {
       _orders = value;
+      _isLoaded = true;
       notifyListeners();
     }
   }
@@ -45,6 +52,7 @@ class OrderController extends ChangeNotifier {
     required Pharmacy pharmacy,
     required Uint8List photo,
     required List<String> items,
+    required String reason,
     String? address,
   }) async => _apply(
     await _repository.order(
@@ -53,6 +61,7 @@ class OrderController extends ChangeNotifier {
       pharmacy: pharmacy,
       photo: photo,
       items: items,
+      reason: reason,
       address: address,
     ),
   );

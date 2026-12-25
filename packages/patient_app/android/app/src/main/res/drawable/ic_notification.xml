@@ -1,0 +1,18 @@
+<!-- A capsule. Android only uses its shape, and draws that in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M7,11 L7,7 A5,5 0 0 1 17,7 L17,11 Z"/>
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M7,13 L17,13 L17,17 A5,5 0 0 1 7,17 Z"/>
+    </group>
+</vector>

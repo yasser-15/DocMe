@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "care",
     "medicines",
     "pharmacies",
+    "records",
 ]
 
 MIDDLEWARE = [
@@ -115,6 +116,7 @@ REST_FRAMEWORK = {
         "login_ip": os.environ.get("LOGIN_RATE_PER_IP", "30/min"),
         "login_email": os.environ.get("LOGIN_RATE_PER_EMAIL", "10/hour"),
         "register_ip": os.environ.get("REGISTER_RATE_PER_IP", "20/hour"),
+        "medical_file": os.environ.get("MEDICAL_FILE_RATE_PER_USER", "20/day"),
     },
     # How many proxies in front of the server set X-Forwarded-For. With 0 the
     # header is ignored; trusting it by default would let a client pick its own IP.

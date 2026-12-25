@@ -425,23 +425,22 @@ void main() {
   });
 
   group('RecordsScreen', () {
-    Future<Widget> screen() async => RecordsScreen(
-      account: accountFor(FakeServer())..refresh(),
-      health: await healthFor(await settingsWith()),
-    );
+    Widget screen() =>
+        RecordsScreen(account: accountFor(FakeServer())..refresh());
 
-    testWidgets('prompts for health sync', (tester) async {
+    testWidgets('leaves connecting the health app to Profile', (tester) async {
       resize(tester, const Size(390, 1400));
-      await pumpScreen(tester, await screen());
-      expect(find.text('Connect Health Connect'), findsOneWidget);
+      await pumpScreen(tester, screen());
+      expect(find.text('Add a medicine'), findsOneWidget);
+      expect(find.text('Connect Health Connect'), findsNothing);
     });
 
     testWidgets('switches record categories', (tester) async {
-      await pumpScreen(tester, await screen());
+      await pumpScreen(tester, screen());
       await tester.tap(find.text('Allergies').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('Penicillin'), findsOneWidget);
+      expect(find.text('Add an allergy'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

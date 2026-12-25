@@ -17,7 +17,15 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, TransactionTestCase, override_settings
 
-from docme.testing import MONDAY, client_for, fast_passwords, iso, make_user
+from docme.testing import (
+    MEDICAL_FILE_SECRETS,
+    MONDAY,
+    add_medical_file,
+    client_for,
+    fast_passwords,
+    iso,
+    make_user,
+)
 
 from .admin import MedicineOrderAdmin
 from .models import MedicineOrder, Pharmacy, PrescriptionPhoto
@@ -137,7 +145,10 @@ class PharmacyListTests(PharmacyTestCase):
 class NewOrderTests(PharmacyTestCase):
     def test_makes_a_requested_order(self):
         response = self.order(
-            items=["  Metformin 500 mg ", "Aspirin"], delivery=True, address=" 1 Road "
+            items=["  Metformin 500 mg ", "Aspirin"],
+            reason=" Diabetes ",
+            delivery=True,
+            address=" 1 Road ",
         )
         self.assertEqual(response.status_code, 201)
         order = MedicineOrder.objects.get()
@@ -149,6 +160,7 @@ class NewOrderTests(PharmacyTestCase):
                 "id": str(order.pk),
                 "status": "requested",
                 "items": ["Metformin 500 mg", "Aspirin"],
+                "reason": "Diabetes",
                 "delivery": True,
                 "address": "1 Road",
                 "pharmacy_note": "",
@@ -163,6 +175,11 @@ class NewOrderTests(PharmacyTestCase):
         self.assertEqual(self.order(items=[]).json()["items"], [])
         longest = ["x" * 150] * 20
         self.assertEqual(self.order(items=longest).json()["items"], longest)
+
+    def test_what_it_is_for_is_optional(self):
+        self.assertEqual(self.order().json()["reason"], "")
+        self.assertEqual(self.order(reason="  ").json()["reason"], "")
+        self.assertEqual(self.order(reason="x" * 500).json()["reason"], "x" * 500)
 
     def test_owner_status_and_note_cannot_be_chosen(self):
         response = self.order(
@@ -195,6 +212,10 @@ class NewOrderTests(PharmacyTestCase):
             ("items", ["a\x00"]),
             ("items", ["x" * 151]),
             ("items", ["x"] * 21),
+            ("reason", None),
+            ("reason", ["Diabetes"]),
+            ("reason", "a\x00"),
+            ("reason", "x" * 501),
             ("delivery", None),
             ("delivery", "maybe"),
             ("address", None),
@@ -259,6 +280,7 @@ class NewOrderTests(PharmacyTestCase):
         response = self.order(
             photo=photo_of(MAX_PHOTO_BYTES),
             items=["😀" * 150] * 20,
+            reason="😀" * 500,
             delivery=True,
             address="😀" * 300,
         )
@@ -412,7 +434,7 @@ class OrderListAndCancelTests(PharmacyTestCase):
 @fast_passwords
 class PrivacyTests(PharmacyTestCase):
     def test_someone_elses_order_looks_missing(self):
-        order = add_order(self.ann, self.pharmacy)
+        order = add_order(self.ann, self.pharmacy, reason="Diabetes")
         self.assertEqual(self.rows("/api/orders/", self.bob_client), [])
         theirs = self.cancel(order, self.bob_client)
         missing = self.bob_client.post(f"/api/orders/{uuid.uuid4()}/cancel/")
@@ -461,8 +483,8 @@ class PrivacyTests(PharmacyTestCase):
         self.assertEqual(PrescriptionPhoto.objects.get().order, kept)
 
     def test_text_of_an_order_names_no_patient_or_medicine(self):
-        text = str(add_order(self.ann, self.pharmacy))
-        for secret in ("Metformin", self.ann.email, self.ann.full_name):
+        text = str(add_order(self.ann, self.pharmacy, reason="Diabetes"))
+        for secret in ("Metformin", "Diabetes", self.ann.email, self.ann.full_name):
             self.assertNotIn(secret, text)
 
 
@@ -686,6 +708,15 @@ class AdminTests(TestCase):
         page = self.client.get(page)
         self.assertContains(page, "Deleted, because the order is over.")
         self.assertNotContains(page, "/photo/")
+
+    def test_the_pharmacy_sees_what_it_is_for_and_nothing_from_the_medical_file(self):
+        order = add_order(self.patient, self.pharmacy, items=[], reason="Diabetes")
+        add_medical_file(self.patient)
+        page = f"/admin/pharmacies/medicineorder/{order.pk}/change/"
+        self.assertContains(self.client.get(page), "Diabetes")
+        for url in (page, "/admin/pharmacies/medicineorder/"):
+            for secret in MEDICAL_FILE_SECRETS:
+                self.assertNotContains(self.client.get(url), secret)
 
     def test_photo_needs_the_permission(self):
         order = add_order(self.patient, self.pharmacy)

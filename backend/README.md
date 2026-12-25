@@ -51,13 +51,14 @@ Sign in at `http://127.0.0.1:8000/admin/`.
   a service once it is published.
 - **Appointments:** select them in the list and use an action: confirm, mark as
   completed or no-show, cancel. They cannot be edited directly, because that
-  would skip the double-booking check.
+  would skip the double-booking check. Open one to read the problem the patient
+  wants to be seen for ("reason"). Nothing from their medical file is shown.
 - **Clinic staff:** create a user, tick "staff status" and give them permissions
   for `care`. Staff see the appointments of every clinic, not only their own.
 - **Pharmacies:** add one by hand or import them (below). Patients can order only from
   a pharmacy with "accepts orders" ticked, so tick it once the pharmacy has agreed.
-- **Medicine orders:** open an order to see the prescription photo and to write the
-  pharmacy's note, which the patient sees. Move orders with the actions in the list:
+- **Medicine orders:** open an order to see the prescription photo, what it is for if the
+  patient said so, and to write the pharmacy's note, which the patient sees. Move orders with the actions in the list:
   confirm, mark as ready, mark as completed, decline. The photo is deleted when an order
   is completed, declined or cancelled.
 - **Pharmacy staff:** give them permissions for `pharmacies` medicine orders. They see the
@@ -82,8 +83,18 @@ data is © OpenStreetMap contributors (ODbL): the app has to say so where it sho
 |---|---|
 | `GET /api/pharmacies/` | Active pharmacies, at most 2000. Takes no location |
 | `GET /api/orders/` | The patient's own orders, newest first, without the photo |
-| `POST /api/orders/` | `request_id`, `pharmacy_id`, `photo` (base64 JPEG, at most 3 MB), `delivery`; optional `items`, `address`. The same `request_id` again returns the first order with 200 |
+| `POST /api/orders/` | `request_id`, `pharmacy_id`, `photo` (base64 JPEG, at most 3 MB), `delivery`; optional `items`, `reason` (what it is for), `address`. The same `request_id` again returns the first order with 200 |
 | `POST /api/orders/{id}/cancel/` | While requested or confirmed |
+
+## Medical file endpoints
+
+| Endpoint | |
+|---|---|
+| `GET /api/record/` | `file` (null until the patient added their identity card) and `history` |
+| `PUT /api/record/file/` | Creates or replaces the file: `country`, `id_number`, `surname`, `given_names`, `birth_date`; optional `sex`, `birth_place`, `address`, `father_name`, `mother_name`, `card_expires_on`. 409 when another account has the number. 20 a day per patient, because that answer tells whether a number is in use |
+| `DELETE /api/record/file/` | Forgets the card. History and medicines stay |
+| `POST /api/record/history/` | `kind` (condition, allergy, operation, vaccination), `title`; optional `notes`, `year` |
+| `DELETE /api/record/history/{id}/` | |
 
 ## Code
 
@@ -94,6 +105,8 @@ data is © OpenStreetMap contributors (ODbL): the app has to say so where it sho
 - `medicines/` each patient's own medicines and the doses they log. Not in the admin
   site, because patients have not agreed to share them.
 - `pharmacies/` pharmacies, and medicine orders with a prescription photo.
+- `records/` each patient's identity card details and medical history. Not in the admin
+  site, for the same reason.
 
 ## Deploy
 

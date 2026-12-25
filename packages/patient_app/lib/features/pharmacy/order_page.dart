@@ -6,6 +6,8 @@ import '../../app/detail_page.dart';
 import '../../app/not_available.dart';
 import '../../app/photo_card.dart';
 import '../../app/result_builder.dart';
+import '../../app/select_chip.dart';
+import '../../app/text_field.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../../data/label.dart';
@@ -35,6 +37,9 @@ class _OrderPageState extends State<OrderPage> {
   static const _maxItems = 20;
   static const _maxItemLength = 150;
 
+  /// With a condition of 100 as well, this stays below the server's 500.
+  static const _maxWords = 300;
+
   static const _collect = 'I collect it';
   static const _deliver = 'Delivery';
 
@@ -47,6 +52,21 @@ class _OrderPageState extends State<OrderPage> {
   /// The same for every attempt at one order, so that a lost answer does not
   /// lead to two of them.
   String? _requestId;
+
+  /// One of the patient's own conditions, and what they wrote.
+  String? _condition;
+  final _words = TextEditingController();
+
+  String get _reason => [
+    ?_condition,
+    if (_words.text.trim() case final words when words.isNotEmpty) words,
+  ].join('\n');
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
 
   void _change(VoidCallback change) => setState(() {
     change();
@@ -90,7 +110,8 @@ class _OrderPageState extends State<OrderPage> {
       context,
       title: 'Send to ${pharmacy.name}?',
       message:
-          'The pharmacy gets the photo of your prescription, your name'
+          'The pharmacy gets the photo of your prescription, '
+          '${_reason.isEmpty ? '' : 'what it is for, '}your name'
           '${_delivery ? ', your address' : ''} and your contact details. You '
           'pay the pharmacy, not DocMe.',
       action: 'Send order',
@@ -103,6 +124,7 @@ class _OrderPageState extends State<OrderPage> {
       pharmacy: pharmacy,
       photo: _photo!.jpeg,
       items: _items,
+      reason: _reason,
       address: _delivery ? address : null,
     );
     if (!mounted) return;
@@ -154,6 +176,10 @@ class _OrderPageState extends State<OrderPage> {
           onPhoto: _onPhoto,
         ),
         if (_photo != null) ..._itemList(context),
+        ListenableBuilder(
+          listenable: widget.account.record,
+          builder: (context, _) => _reasonSection(context),
+        ),
         const SectionHeader('Pharmacies'),
         ResultBuilder(
           load: widget.account.pharmacies,
@@ -182,6 +208,56 @@ class _OrderPageState extends State<OrderPage> {
                     onTap: () => showOrders(context, widget.account.orders),
                   ),
                 ),
+        ),
+      ],
+    );
+  }
+
+  Widget _reasonSection(BuildContext context) {
+    final conditions = {
+      for (final entry in widget.account.record.history(HistoryKind.condition))
+        entry.title,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader('What are they for?'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Text(
+            'Optional. The pharmacy sees only what you choose or write here, '
+            'and nothing else from your medical file.',
+            style: TextStyle(
+              fontSize: 14,
+              color: DocMeTokens.of(context).inkMuted,
+            ),
+          ),
+        ),
+        if (conditions.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final condition in conditions)
+                SelectChip(
+                  label: condition,
+                  selected: condition == _condition,
+                  onTap: () => _change(
+                    () =>
+                        _condition = condition == _condition ? null : condition,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        DocMeTextField(
+          controller: _words,
+          label: 'Such as a sore throat',
+          capitalization: TextCapitalization.sentences,
+          maxLength: _maxWords,
+          onChanged: () => _change(() {}),
+          onSubmitted: () => FocusManager.instance.primaryFocus?.unfocus(),
         ),
       ],
     );

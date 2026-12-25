@@ -22,21 +22,21 @@ Future<void> showOrders(BuildContext context, OrderController orders) =>
               OrderCard(
                 order: order,
                 now: orders.now,
-                footer: _actions(context, orders, order),
+                footer: _details(context, orders, order),
               ),
           ],
         ),
       ),
     );
 
-Widget? _actions(
+/// What the patient said it is for, and the buttons.
+Widget? _details(
   BuildContext context,
   OrderController orders,
   MedicineOrder order,
 ) {
   final canCall = order.status.isOpen && order.pharmacy.phone.isNotEmpty;
-  if (!canCall && !order.status.canCancel) return null;
-  return Wrap(
+  final buttons = Wrap(
     spacing: 8,
     runSpacing: 8,
     children: [
@@ -53,6 +53,18 @@ Widget? _actions(
           label: 'Cancel order',
           onTap: () => _cancel(context, orders, order),
         ),
+    ],
+  );
+  if (order.reason.isEmpty) return buttons.children.isEmpty ? null : buttons;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 12,
+    children: [
+      Text(
+        'You told the pharmacy it is for:\n${order.reason}',
+        style: TextStyle(fontSize: 15, color: DocMeTokens.of(context).ink),
+      ),
+      if (buttons.children.isNotEmpty) buttons,
     ],
   );
 }

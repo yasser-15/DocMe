@@ -160,6 +160,12 @@ PHARMACIES = [
 
 # Each string is the last 30 days of one daily dose, oldest first, ending yesterday:
 # x taken, s skipped, - nothing logged.
+HISTORY = [
+    ("condition", "High blood pressure", "", 2021),
+    ("condition", "Type 2 diabetes", "", 2023),
+    ("allergy", "Penicillin", "Hives", 2019),
+]
+
 MEDICINES = [
     (
         "Metformin", "500 mg", "1 tablet, with food",
@@ -250,6 +256,9 @@ class Command(BaseCommand):
             )
         if not patient.medicines.exists():
             self.add_medicines(patient)
+        if not patient.medical_history.exists():
+            for kind, title, notes, year in HISTORY:
+                patient.medical_history.create(kind=kind, title=title, notes=notes, year=year)
         if patient.appointments.filter(
             status=Appointment.Status.CONFIRMED, starts_at__gt=timezone.now()
         ).exists():

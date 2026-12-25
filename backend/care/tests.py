@@ -13,9 +13,11 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from docme.testing import (
+    MEDICAL_FILE_SECRETS,
     MONDAY,
     CleanCacheMixin,
     add_appointment,
+    add_medical_file,
     client_for,
     fast_passwords,
     freeze,
@@ -57,7 +59,8 @@ class FrozenTestCase(TestCase):
         if isinstance(starts_at, datetime):
             starts_at = iso(starts_at)
         return (client or self.client).post(
-            "/api/appointments/", {"service_id": service.pk, "starts_at": starts_at, **fields}
+            "/api/appointments/",
+            {"service_id": service.pk, "starts_at": starts_at, "reason": "Headache", **fields},
         )
 
 
@@ -450,7 +453,7 @@ class BookingTests(FrozenTestCase):
         self.assertEqual(response.json()["address"], "12 Hill Road")
 
     def test_bad_input_is_a_400(self):
-        good = {"service_id": str(self.service.pk), "starts_at": iso(NOON)}
+        good = {"service_id": str(self.service.pk), "starts_at": iso(NOON), "reason": "Headache"}
         for field, value in (
             ("starts_at", "2027-01-04T09:00:00"),
             ("starts_at", "2027-01-04"),
@@ -461,6 +464,8 @@ class BookingTests(FrozenTestCase):
             ("starts_at", "0001-01-01T00:00:00+14:00"),
             ("service_id", "nope"),
             ("service_id", {"a": 1}),
+            ("reason", None),
+            ("reason", ["Headache"]),
             ("reason", "x" * 1001),
             ("reason", "a\x00"),
             ("address", "x" * 501),
@@ -471,14 +476,31 @@ class BookingTests(FrozenTestCase):
                 self.assertEqual(list(response.json()), [field])
         self.assertEqual(self.client.post("/api/appointments/", []).status_code, 400)
         self.assertEqual(
-            set(self.client.post("/api/appointments/", {}).json()), {"service_id", "starts_at"}
+            set(self.client.post("/api/appointments/", {}).json()),
+            {"service_id", "starts_at", "reason"},
         )
+
+    def test_the_problem_has_to_be_given(self):
+        for reason in ("", "  \n"):
+            response = self.book(self.service, NOON, reason=reason)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json(), {"reason": ["Say what the problem is."]})
+        response = self.client.post(
+            "/api/appointments/", {"service_id": str(self.service.pk), "starts_at": iso(NOON)}
+        )
+        self.assertEqual(
+            (response.status_code, response.json()), (400, {"reason": ["Say what the problem is."]})
+        )
+        self.assertEqual(Appointment.objects.count(), 0)
+        reason = "Chest pain\nHow long: a few days\n" + "x" * 960
+        self.assertEqual(self.book(self.service, NOON, reason=reason).json()["reason"], reason)
 
     def test_unknown_or_unpublished_service_is_a_404(self):
         hidden = make_service(self.provider, is_published=False)
         for service_id in (hidden.pk, self.ann.pk):
             response = self.client.post(
-                "/api/appointments/", {"service_id": service_id, "starts_at": iso(NOON)}
+                "/api/appointments/",
+                {"service_id": service_id, "starts_at": iso(NOON), "reason": "Headache"},
             )
             self.assertEqual(response.status_code, 404)
 
@@ -594,7 +616,8 @@ class SimultaneousBookingTests(CleanCacheMixin, TransactionTestCase):
             try:
                 barrier.wait()
                 response = client.post(
-                    "/api/appointments/", {"service_id": service.pk, "starts_at": iso(starts_at)}
+                    "/api/appointments/",
+                    {"service_id": service.pk, "starts_at": iso(starts_at), "reason": "Headache"},
                 )
                 answers.append(response.status_code)
             except Exception as error:
@@ -752,6 +775,15 @@ class AdminTests(TestCase):
                 self.assertEqual(self.client.get(f"/admin/care/{url}").status_code, 200)
         self.assertContains(self.client.get("/admin/care/appointment/"), "Mon 04 Jan 2027, 12:00")
         self.assertEqual(self.client.get("/admin/care/appointment/add/").status_code, 403)
+
+    def test_the_clinic_sees_the_problem_and_nothing_from_the_medical_file(self):
+        appointment = add_appointment(self.service, self.patient, NOON, reason="Chest pain")
+        add_medical_file(self.patient)
+        page = f"/admin/care/appointment/{appointment.pk}/change/"
+        self.assertContains(self.client.get(page), "Chest pain")
+        for url in (page, "/admin/care/appointment/"):
+            for secret in MEDICAL_FILE_SECRETS:
+                self.assertNotContains(self.client.get(url), secret)
 
     def test_weekly_times_are_edited_with_the_service(self):
         opening = self.service.opening_times.get()

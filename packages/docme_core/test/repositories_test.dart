@@ -455,16 +455,27 @@ void main() {
         _session,
         service: offering,
         startsAt: start.toLocal(),
+        reason: 'Chest pain',
         address: '5 Acacia Ave',
       );
-      await repository.request(_session, service: offering, startsAt: start);
+      await repository.request(
+        _session,
+        service: offering,
+        startsAt: start,
+        reason: 'Check-up',
+      );
       expect(bodies, [
         {
           'service_id': 's1',
           'starts_at': '2027-01-05T09:00:00.000Z',
+          'reason': 'Chest pain',
           'address': '5 Acacia Ave',
         },
-        {'service_id': 's1', 'starts_at': '2027-01-05T09:00:00.000Z'},
+        {
+          'service_id': 's1',
+          'starts_at': '2027-01-05T09:00:00.000Z',
+          'reason': 'Check-up',
+        },
       ]);
       expect(booked.valueOrNull!.address, '5 Acacia Ave');
       expect(booked.valueOrNull!.startsAt, start);
@@ -478,6 +489,7 @@ void main() {
           _session,
           service: offering,
           startsAt: DateTime.utc(2027, 1, 5, 9),
+          reason: 'Check-up',
         ),
       );
       expect(failure.kind, DocMeFailureKind.conflict);

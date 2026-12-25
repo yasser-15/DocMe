@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../data/app_settings.dart';
 import '../data/backend.dart';
+import '../data/phone_calendar.dart';
 import '../features/account/sign_in_page.dart';
 import 'home_shell.dart';
 
@@ -32,12 +33,15 @@ class _PatientAppState extends State<PatientApp> {
     super.initState();
     _sessions = widget.backend.auth.changes.listen((session) {
       if (session != null) return;
-      // Whoever signs in next must not see this person's pages, address or
-      // health readings.
+      // Whoever signs in next must not see this person's pages, address,
+      // health readings, reminders or visits.
       _navigator.currentState?.popUntil((route) => route.isFirst);
       widget.settings
         ..homeAddress = ''
-        ..healthConnected = false;
+        ..healthConnected = false
+        ..writeOrderStatuses(const {});
+      widget.backend.alerts.clear();
+      leaveCalendar(widget.backend.calendar, widget.settings, on: null);
     });
   }
 

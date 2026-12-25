@@ -44,6 +44,11 @@ class AppSettings extends ChangeNotifier {
   static const _distanceKey = 'docme.distance_unit';
   static const _addressKey = 'docme.home_address';
   static const _healthKey = 'docme.health_connected';
+  static const _askedAlertsKey = 'docme.asked_for_alerts';
+  static const _askedOnTimeKey = 'docme.asked_for_on_time';
+  static const _orderStatusesKey = 'docme.order_statuses';
+  static const _calendarKey = 'docme.calendar_on';
+  static const _calendarEntriesKey = 'docme.calendar_entries';
 
   Appearance get appearance =>
       Appearance.values.asNameMap()[_prefs.getString(_appearanceKey)] ??
@@ -70,6 +75,60 @@ class AppSettings extends ChangeNotifier {
     _prefs.setBool(_healthKey, value);
     notifyListeners();
   }
+
+  /// Whether the user was asked to allow notifications.
+  bool get askedForAlerts => _prefs.getBool(_askedAlertsKey) ?? false;
+  set askedForAlerts(bool value) => _prefs.setBool(_askedAlertsKey, value);
+
+  /// Whether the user was offered reminders on the minute.
+  bool get askedForOnTime => _prefs.getBool(_askedOnTimeKey) ?? false;
+  set askedForOnTime(bool value) => _prefs.setBool(_askedOnTimeKey, value);
+
+  /// The status of each order as the user last heard it, by order id.
+  Future<Map<String, String>> readOrderStatuses() async {
+    // The background check writes it too, outside this copy of the app.
+    await _prefs.reload();
+    return {
+      for (final entry in _prefs.getStringList(_orderStatusesKey) ?? const [])
+        entry.split(' ').first: entry.split(' ').last,
+    };
+  }
+
+  Future<void> writeOrderStatuses(Map<String, String> statuses) =>
+      _prefs.setStringList(_orderStatusesKey, [
+        for (final MapEntry(:key, :value) in statuses.entries) '$key $value',
+      ]);
+
+  /// Whether confirmed visits go into the phone's calendar. Null until asked.
+  bool? get calendarOn => _prefs.getBool(_calendarKey);
+  set calendarOn(bool? value) {
+    value == null
+        ? _prefs.remove(_calendarKey)
+        : _prefs.setBool(_calendarKey, value);
+    notifyListeners();
+  }
+
+  /// What was added to the calendar and when it starts, by appointment id.
+  Future<Map<String, ({String id, DateTime start})>>
+  readCalendarEntries() async {
+    // The background check writes it too, outside this copy of the app.
+    await _prefs.reload();
+    return {
+      for (final entry in _prefs.getStringList(_calendarEntriesKey) ?? const [])
+        if (entry.split(' ') case [final visit, final start, ...final id])
+          visit: (
+            id: id.join(' '),
+            start: DateTime.fromMillisecondsSinceEpoch(int.parse(start)),
+          ),
+    };
+  }
+
+  Future<void> writeCalendarEntries(
+    Map<String, ({String id, DateTime start})> entries,
+  ) => _prefs.setStringList(_calendarEntriesKey, [
+    for (final MapEntry(:key, :value) in entries.entries)
+      '$key ${value.start.millisecondsSinceEpoch} ${value.id}',
+  ]);
 
   // SharedPreferences updates its in-memory copy at once, so the getters above
   // are already correct when listeners run.

@@ -12,7 +12,7 @@ packages/
   patient_app/   mobile app (android + ios)      ← current build target
   provider_app/  desktop app (windows + macos)   ← M7, not created yet
 backend/         Django + DRF server: accounts, doctors, reviews, appointments,
-                 medicines, pharmacies
+                 medicines, pharmacies, medical records
 ```
 
 `patient_app` and `provider_app` both depend on `docme_core` + `docme_ui`.
@@ -115,8 +115,28 @@ deployment. The app reaches it through `docme_core`'s `ApiClient`.
 - Pharmacies: `manage.py import_pharmacies LAT LNG --km 10` adds real ones from
   OpenStreetMap. They cannot be ordered from until `accepts_orders` is ticked in the admin;
   tick it only for a pharmacy that agreed. `/api/pharmacies/` takes no location.
-- Tables for other health records (conditions, allergies, visits) do not exist yet. Records
-  shows sample data for those and says so.
+- Notifications: dose reminders are planned on the phone (`alerts.dart`, `device_alerts.dart`)
+  and repeat daily without a connection. News about orders is not a push: while an order is
+  open the phone asks the server every 15 minutes at most, through `workmanager`. Never plan
+  a dose again that is already due; Android may still be about to show it.
+- Calendar: confirmed visits go into a calendar of DocMe's own on the phone
+  (`phone_calendar.dart`, `device_calendar.dart`), never into the user's. An entry has the
+  doctor and the place only; others may see that calendar, so never add the problem, the
+  specialty or the service. Each visit is added once: what the user changed or deleted there
+  stays that way. The background check for orders asks about visits too while this is on.
+- The medical file is in `backend/records/`: the patient's identity card (`MedicalFile`) and
+  medical history (`HistoryEntry`), kept out of the admin on purpose. Nobody has checked the
+  identity number, so never use it to find, open or share a file; a number in use answers
+  409 and says nothing about the owner.
+- Both sides of the identity card are read on the phone (`patient_app/lib/data/id_card.dart`)
+  and the photos are never saved or sent. On a Moroccan card the document number in the code
+  on the back is the serial number of the card; the number of the person comes after it.
+- "Nothing added" is not "none": never write that a patient has no allergies because the
+  list is empty.
+- A clinic and a pharmacy see only what the patient wrote for that visit or order
+  (`reason`), and nothing from the medical file. A visit needs it; an order does not. The
+  problems to tap are per specialty slug in `patient_app/lib/data/problems.dart`: what
+  patients say, never an illness the app suggests. A new specialty needs a list there.
 - When a response changes, change `test/fake_server.dart` in `patient_app` with it: the
   app's tests run against that, not against Django.
 

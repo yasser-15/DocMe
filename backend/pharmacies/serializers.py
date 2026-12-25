@@ -33,6 +33,7 @@ class MedicineOrderSerializer(serializers.ModelSerializer):
             "id",
             "status",
             "items",
+            "reason",
             "delivery",
             "address",
             "pharmacy_note",
@@ -53,6 +54,8 @@ class NewOrderSerializer(serializers.Serializer):
     items = serializers.ListField(
         child=serializers.CharField(max_length=150), max_length=20, default=list
     )
+    # Optional. The pharmacy sees this and nothing from the medical file.
+    reason = serializers.CharField(max_length=500, default="", allow_blank=True)
     delivery = serializers.BooleanField()
     address = serializers.CharField(max_length=300, default="", allow_blank=True)
 

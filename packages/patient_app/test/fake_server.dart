@@ -6,11 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:patient_app/app/home_shell.dart';
+import 'package:patient_app/data/alerts.dart';
 import 'package:patient_app/data/app_settings.dart';
 import 'package:patient_app/data/backend.dart';
 import 'package:patient_app/data/health_controller.dart';
 import 'package:patient_app/data/health_source.dart';
 import 'package:patient_app/data/location.dart';
+import 'package:patient_app/data/phone_calendar.dart';
 import 'package:patient_app/data/photo_reader.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -83,6 +85,12 @@ class FakeServer {
 
   /// Newest first.
   final orders = <Map<String, Object?>>[];
+
+  /// Null until the user has added their identity card.
+  Map<String, Object?>? file;
+
+  /// Latest first.
+  final history = <Map<String, Object?>>[];
 
   /// Answers instead of the server when it returns something.
   http.Response? Function(http.Request request)? intercept;
@@ -158,17 +166,24 @@ class FakeServer {
     }
     if (path == '/api/appointments/') {
       final serviceId = body()['service_id']! as String;
+      if ('${body()['reason'] ?? ''}'.trim().isEmpty) {
+        return _json(400, {
+          'reason': ['Say what the problem is.'],
+        });
+      }
       final start = DateTime.parse(body()['starts_at']! as String).toLocal();
       if (!_open(serviceId, 60).contains(start)) {
         return _json(409, {'detail': 'Someone just took that time.'});
       }
       final created = {
         ..._appointment(serviceId, start, 'requested'),
+        'reason': body()['reason'],
         'address': body()['address'] ?? '',
       };
       appointments.add(created);
       return _json(201, created);
     }
+    if (path.startsWith('/api/record/')) return _record(request, body);
     if (path == '/api/pharmacies/') return _list(pharmacies);
     if (path == '/api/orders/' && request.method == 'GET') return _list(orders);
     if (path == '/api/orders/') return _order(body());
@@ -213,6 +228,37 @@ class FakeServer {
     return _json(404, {'detail': 'Not found.'});
   }
 
+  http.Response _record(
+    http.Request request,
+    Map<String, Object?> Function() body,
+  ) {
+    switch ((request.method, request.url.path)) {
+      case ('GET', _):
+        return _json(200, {'file': file, 'history': history});
+      case ('PUT', _):
+        if (body()['id_number'] == takenNumber) {
+          return _json(409, {
+            'detail':
+                'Another DocMe account already uses this identity number.',
+          });
+        }
+        return _json(200, file = {...body(), 'created_at': _utc(clock())});
+      case ('POST', _):
+        final entry = {
+          'id': 'h${history.length + 1}',
+          ...body(),
+          'created_at': _utc(clock()),
+        };
+        history.insert(0, entry);
+        return _json(201, entry);
+      case ('DELETE', '/api/record/file/'):
+        file = null;
+      case (_, final path):
+        history.removeWhere((e) => path.endsWith('/${e['id']}/'));
+    }
+    return http.Response('', 204);
+  }
+
   http.Response _order(Map<String, Object?> body) {
     final id = 'o-${body['request_id']}';
     final before = orders.where((o) => o['id'] == id).firstOrNull;
@@ -227,6 +273,7 @@ class FakeServer {
       id: id,
       pharmacy: pharmacy,
       items: body['items']! as List,
+      reason: body['reason']! as String,
       delivery: body['delivery']! as bool,
       address: body['address']! as String,
       createdAt: clock(),
@@ -327,6 +374,9 @@ class FakeServer {
     };
   }
 }
+
+/// The identity number of someone else.
+const takenNumber = 'X999999';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -489,6 +539,7 @@ Map<String, Object?> demoOrder({
   Map<String, Object?>? pharmacy,
   String status = 'requested',
   List items = const ['Metformin 500 mg'],
+  String reason = '',
   bool delivery = false,
   String address = '',
   String note = '',
@@ -497,6 +548,7 @@ Map<String, Object?> demoOrder({
   'id': id,
   'status': status,
   'items': items,
+  'reason': reason,
   'delivery': delivery,
   'address': address,
   'pharmacy_note': note,
@@ -530,6 +582,117 @@ class FakePhotos implements PhotoReader {
       ],
     );
   }
+}
+
+/// Remembers what the phone was told instead of showing it.
+class FakeAlerts implements Alerts {
+  FakeAlerts({this.granted = AlertAccess.on, this.onRequest = AlertAccess.on});
+
+  AlertAccess granted;
+
+  /// What the user answers to the permission question.
+  AlertAccess onRequest;
+
+  /// Every question and system screen shown, in order.
+  final asked = <String>[];
+
+  /// Each time the reminders were replaced.
+  final planned = <List<Reminder>>[];
+  final shown = <({String title, String body})>[];
+  bool? watching;
+  int cleared = 0;
+  void Function(AlertTopic topic)? open;
+
+  @override
+  Future<AlertAccess> access() async => granted;
+
+  @override
+  Future<bool> request() async {
+    asked.add('allow');
+    granted = onRequest;
+    return granted != AlertAccess.off;
+  }
+
+  @override
+  Future<void> requestOnTime() async {
+    asked.add('on time');
+    granted = AlertAccess.on;
+  }
+
+  @override
+  Future<void> openSettings() async => asked.add('settings');
+
+  @override
+  Future<void> remind(List<Reminder> reminders) async => planned.add(reminders);
+
+  @override
+  Future<void> showOrder({
+    required int id,
+    required String title,
+    required String body,
+  }) async => shown.add((title: title, body: body));
+
+  @override
+  Future<void> watch(bool on) async => watching = on;
+
+  @override
+  Future<void> clear() async => cleared++;
+
+  @override
+  set onOpen(void Function(AlertTopic topic)? callback) => open = callback;
+}
+
+/// The phone's calendars. Starts without DocMe's.
+class FakeCalendar implements PhoneCalendar {
+  FakeCalendar({
+    this.granted = CalendarAccess.off,
+    this.onRequest = CalendarAccess.on,
+  });
+
+  CalendarAccess granted;
+
+  /// What the user answers to the permission question.
+  CalendarAccess onRequest;
+
+  /// Every question and system screen shown, in order.
+  final asked = <String>[];
+
+  /// Null while there is no DocMe calendar.
+  Map<String, CalendarEntry>? entries;
+  int _added = 0;
+
+  @override
+  Future<CalendarAccess> access() async => granted;
+
+  @override
+  Future<bool> request() async {
+    asked.add('allow');
+    granted = onRequest;
+    return granted == CalendarAccess.on;
+  }
+
+  @override
+  Future<void> openSettings() async => asked.add('settings');
+
+  @override
+  Future<bool> prepare() async {
+    if (entries != null) return false;
+    entries = {};
+    return true;
+  }
+
+  @override
+  Future<String> add(CalendarEntry entry) async {
+    final id = 'e${++_added}';
+    entries![id] = entry;
+    return id;
+  }
+
+  @override
+  Future<void> remove(String id) async => entries!.remove(id);
+
+  @override
+  Future<void> clear() async => entries = null;
 }
 
 /// One transparent pixel.
@@ -603,11 +766,18 @@ Backend backendFor(
   Locate? locate,
   HealthSource? health,
   PhotoReader? photos,
+  Alerts? alerts,
+  PhoneCalendar? calendar,
+  SessionStore? store,
 }) => Backend(
   api: server.api,
+  store: store,
   locate: locate ?? ({required ask}) async => null,
   health: health ?? FakeHealth(),
   photos: photos ?? FakePhotos(),
+  alerts: alerts ?? FakeAlerts(),
+  // Asks nothing, so only the tests about it see its question.
+  calendar: calendar ?? FakeCalendar(granted: CalendarAccess.unsupported),
 );
 
 /// Already refreshed. Connected when [settings] say so.
@@ -625,9 +795,14 @@ Future<HealthController> healthFor(
   return health;
 }
 
-Account accountFor(FakeServer server, {Locate? locate, PhotoReader? photos}) {
+Account accountFor(
+  FakeServer server, {
+  Locate? locate,
+  PhotoReader? photos,
+  PhoneCalendar? calendar,
+}) {
   final account = Account(
-    backendFor(server, locate: locate, photos: photos),
+    backendFor(server, locate: locate, photos: photos, calendar: calendar),
     session,
     clock: server.clock,
   );
@@ -640,8 +815,17 @@ HomeShell shellFor(
   HealthSource? health,
   Locate? locate,
   PhotoReader? photos,
+  Alerts? alerts,
+  PhoneCalendar? calendar,
 }) => HomeShell(
-  backend: backendFor(server, health: health, locate: locate, photos: photos),
+  backend: backendFor(
+    server,
+    health: health,
+    locate: locate,
+    photos: photos,
+    alerts: alerts,
+    calendar: calendar,
+  ),
   session: session,
   clock: server.clock,
 );
