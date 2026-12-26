@@ -3,16 +3,19 @@ import 'dart:convert';
 import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:patient_app/app/home_shell.dart';
-import 'package:patient_app/app/formats.dart';
 import 'package:patient_app/data/app_settings.dart';
 import 'package:patient_app/features/provider/provider_page.dart';
+import 'package:patient_app/features/provider/provider_photo.dart';
 import 'package:patient_app/features/settings/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_server.dart';
+
+import 'package:patient_app/app/distance.dart';
 
 // Tuesday. Dr. Osei: in person Mon to Fri, video Mon/Wed/Fri, home Tue/Sat.
 final _osei = ProviderListing.fromRow(providers.first);
@@ -45,6 +48,10 @@ Future<void> _open(
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull);
 }
+
+/// The problem in the user's own words. The phone number is further down.
+final _words = find.widgetWithText(CupertinoTextField, 'In your own words');
+final _phone = find.widgetWithText(CupertinoTextField, 'Your phone number');
 
 Finder _day(String label) => find.bySemanticsLabel(label);
 
@@ -101,7 +108,7 @@ void main() {
 
       // How long, or spaces, say nothing about the problem.
       await tester.tap(find.text('A few days'));
-      await tester.enterText(find.byType(CupertinoTextField), '  ');
+      await tester.enterText(_words, '  ');
       await tester.pumpAndSettle();
       expect(find.text('Say what the problem is'), findsOneWidget);
       expect(find.textContaining('nothing from your medical file'), findsOne);
@@ -110,7 +117,7 @@ void main() {
       await tester.tap(find.text('Swollen legs'));
       await tester.tap(find.text('Palpitations'));
       await tester.tap(find.text('Swollen legs'));
-      await tester.enterText(find.byType(CupertinoTextField), 'On stairs');
+      await tester.enterText(_words, 'On stairs');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Request appointment'));
       await tester.pumpAndSettle();
@@ -123,13 +130,13 @@ void main() {
     testWidgets('own words are enough, and can be taken back', (tester) async {
       final server = await open(tester, problem: null);
       await tester.tap(_time('2:00 PM'));
-      await tester.enterText(find.byType(CupertinoTextField), 'Tired');
+      await tester.enterText(_words, 'Tired');
       await tester.pumpAndSettle();
       expect(find.text('Request appointment'), findsOneWidget);
-      await tester.enterText(find.byType(CupertinoTextField), '');
+      await tester.enterText(_words, '');
       await tester.pumpAndSettle();
       expect(find.text('Request appointment'), findsNothing);
-      await tester.enterText(find.byType(CupertinoTextField), 'Very tired');
+      await tester.enterText(_words, 'Very tired');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Request appointment'));
       await tester.pumpAndSettle();
@@ -163,6 +170,7 @@ void main() {
         'service_id',
         'starts_at',
         'reason',
+        'phone',
       });
     });
 
@@ -183,6 +191,80 @@ void main() {
         findsNWidgets(2),
       );
       expect(find.bySemanticsLabel(RegExp('4 out of 5 stars')), findsOneWidget);
+    });
+
+    testWidgets('shows where the clinic is and calls it', (tester) async {
+      final opened = <Object?>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        opened.add((call.arguments as Map)['url']);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await open(tester);
+      expect(find.text('7 Hospital Road, Kampala'), findsOneWidget);
+      await tester.tap(find.text('+256 (0) 414-000 001'));
+      await tester.pumpAndSettle();
+      expect(opened, ['tel:+2560414000001']);
+    });
+
+    testWidgets('shows neither without an address and a phone number', (
+      tester,
+    ) async {
+      resize(tester, const Size(390, 3000));
+      await _open(
+        tester,
+        ProviderPage(
+          listing: ProviderListing.fromRow({
+            ...providers.first,
+            'address': '',
+            'phone': '',
+            'photos': <Object>[],
+          }),
+          account: accountFor(FakeServer()),
+        ),
+      );
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Call the clinic'), findsNothing);
+      expect(find.byType(ProviderGallery), findsNothing);
+    });
+
+    testWidgets('keeps the ratings of DocMe and Google apart', (tester) async {
+      await open(tester);
+      expect(find.text('4.7 (3)'), findsOneWidget);
+      expect(find.text('4.8 on Google (128)'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await _open(
+        tester,
+        ProviderPage(
+          listing: ProviderListing.fromRow({
+            ...providers.last,
+            'google_rating': 4.8,
+            'google_review_count': 7,
+          }),
+          account: accountFor(FakeServer()),
+        ),
+      );
+      expect(find.text('4.8 on Google (7)'), findsOneWidget);
+      expect(find.text('New'), findsNothing);
+    });
+
+    testWidgets('a review from Google has its author and Google', (
+      tester,
+    ) async {
+      resize(tester, const Size(390, 3000));
+      await _open(
+        tester,
+        ProviderPage(
+          listing: ProviderListing.fromRow(providers[1]),
+          account: accountFor(FakeServer()),
+        ),
+      );
+      expect(find.text('Kind, and quick to answer.'), findsOneWidget);
+      expect(find.text('Ann Example on Google, August 2026'), findsOneWidget);
+      expect(find.textContaining('Patient,'), findsNothing);
     });
 
     testWidgets('shows which days each visit type is available', (
@@ -260,11 +342,91 @@ void main() {
       expect(booked.startsAt!.toLocal(), DateTime(2026, 9, 16, 12, 30));
     });
 
+    testWidgets('a clinic or video visit needs a phone number', (tester) async {
+      final server = await open(tester);
+      EditableText field() => tester.widget(
+        find.descendant(of: _phone, matching: find.byType(EditableText)),
+      );
+      // From the profile.
+      expect(field().controller.text, server.phone);
+      expect(find.textContaining('Shared with the clinic'), findsOneWidget);
+      await tester.tap(_time('2:00 PM'));
+      await tester.pumpAndSettle();
+
+      for (final (typed, label) in [
+        ('', 'Add your phone number'),
+        ('   ', 'Add your phone number'),
+        ('12 345', 'Check your phone number'),
+        ('call me 123456', 'Check your phone number'),
+        ('+256 (0) 7-00.00', 'Request appointment'),
+      ]) {
+        await tester.enterText(_phone, typed);
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget, reason: typed);
+      }
+
+      // What was typed is still there after a failure.
+      server.intercept = (_) => http.Response(
+        '{"phone": ["Enter a phone number the clinic can call."]}',
+        400,
+      );
+      await tester.tap(find.text('Request appointment'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not sent'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(field().controller.text, '+256 (0) 7-00.00');
+
+      server.intercept = null;
+      await tester.enterText(_phone, ' 0700 999 888 ');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Request appointment'));
+      await tester.pumpAndSettle();
+      expect(find.text('Request sent'), findsOneWidget);
+      expect(server.phone, '0700 999 888');
+      expect(
+        tester
+            .widget<ProviderPage>(find.byType(ProviderPage))
+            .account
+            .profile
+            .value!
+            .phone,
+        '0700 999 888',
+      );
+    });
+
+    testWidgets('fills in the phone number when the profile loads later', (
+      tester,
+    ) async {
+      resize(tester, const Size(390, 3000));
+      final server = FakeServer();
+      final account = accountFor(server);
+      final profile = account.profile.value;
+      account.profile.value = null;
+      await _open(tester, ProviderPage(listing: _osei, account: account));
+      await tester.tap(find.text('Palpitations'));
+      await tester.tap(_time('2:00 PM'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add your phone number'), findsOneWidget);
+      account.profile.value = profile;
+      await tester.pumpAndSettle();
+      expect(find.text(server.phone), findsOneWidget);
+      expect(find.text('Request appointment'), findsOneWidget);
+      // Never over what the user typed.
+      await tester.enterText(_phone, '0711 222 333');
+      account.profile.value = null;
+      account.profile.value = profile;
+      await tester.pumpAndSettle();
+      expect(find.text('0711 222 333'), findsOneWidget);
+    });
+
     testWidgets('a home visit needs an address first', (tester) async {
       final settings = await settingsWith();
       final server = await open(tester, settings: settings);
+      await tester.enterText(_phone, '');
       await tester.tap(find.text('Home visit'));
       await tester.pumpAndSettle();
+      expect(_phone, findsNothing);
       await tester.tap(_time('4:00 PM'));
       await tester.pumpAndSettle();
       expect(find.text('Request appointment'), findsNothing);
@@ -285,6 +447,10 @@ void main() {
       final booked = Appointment.fromRow(server.appointments.last);
       expect(booked.visitMode, VisitMode.homeVisit);
       expect(booked.address, '5 Acacia Ave');
+      expect(
+        jsonDecode(server.requests.lastWhere((r) => r.method == 'POST').body),
+        isNot(contains('phone')),
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -482,8 +648,48 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel it'));
       await tester.pumpAndSettle();
-      expect(server.appointments.single['visit_mode'], 'in_person');
+      expect(
+        [for (final a in server.appointments) (a['visit_mode'], a['status'])],
+        [('in_person', 'confirmed'), ('home_visit', 'cancelled')],
+      );
+      // The user knows, so it is not shown as news.
+      expect(find.textContaining('Cancelled'), findsNothing);
       expect(find.text('Cancel appointment'), findsOneWidget);
+    });
+
+    testWidgets('shows what the clinic did, and its note', (tester) async {
+      final server = await pumpShell(tester);
+      expect(find.text('Moved by the clinic'), findsNothing);
+
+      // Without a note, only the phone knows that it was at another time.
+      server.clinicMoves(DateTime(2026, 9, 17, 14));
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Moved by the clinic'), findsOneWidget);
+      expect(find.textContaining('Thursday, 2:00'), findsOneWidget);
+
+      server.clinicMoves(
+        DateTime(2026, 9, 18, 14),
+        note: 'The doctor is away.',
+      );
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Moved by the clinic'), findsOneWidget);
+      expect(find.text('From the clinic: The doctor is away.'), findsOneWidget);
+
+      server.clinicCancels(note: 'Please book again.');
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelled by the clinic'), findsOneWidget);
+      expect(find.text('Moved by the clinic'), findsNothing);
+      expect(find.text('No upcoming appointments'), findsOneWidget);
+      await tester.tap(find.text('Cancelled by the clinic'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('From the clinic: Please book again.'),
+        findsNWidgets(2),
+      );
+      expect(find.text('Cancel appointment'), findsNothing);
     });
 
     testWidgets('a cancellation that fails is not shown as done', (
@@ -633,7 +839,11 @@ void main() {
             // Start from a fresh app, not on top of the previous page.
             await tester.pumpWidget(const SizedBox());
             await _open(tester, page);
-            await tester.drag(find.byType(ListView), const Offset(0, -4000));
+            // The first one is the page, the other its photos.
+            await tester.drag(
+              find.byType(ListView).first,
+              const Offset(0, -4000),
+            );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             if (page is! ProviderPage) continue;

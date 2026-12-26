@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:patient_app/app/home_shell.dart';
+import 'package:patient_app/app/patient_app.dart';
 import 'package:patient_app/data/alert_controller.dart';
 import 'package:patient_app/data/alerts.dart';
 import 'package:patient_app/data/app_settings.dart';
 import 'package:patient_app/data/device_alerts.dart';
 import 'package:patient_app/data/medicine_controller.dart';
+import 'package:patient_app/data/phone_calendar.dart';
 import 'package:patient_app/features/settings/alerts_tile.dart';
 
 import 'fake_server.dart';
@@ -187,7 +190,9 @@ void main() {
     }
 
     setUp(() async {
-      server = FakeServer()..orders.add(demoOrder());
+      server = FakeServer()
+        ..appointments.clear()
+        ..orders.add(demoOrder());
       alerts = FakeAlerts()..watching = true;
       settings = await settingsWith();
       await check();
@@ -224,6 +229,302 @@ void main() {
     });
   });
 
+  group('visits', () {
+    // The one the server starts with is on the 16th at 09:00.
+    final now = morning();
+    final moved = DateTime(2026, 9, 17, 14);
+    late FakeServer server;
+
+    setUp(() => server = FakeServer());
+
+    List<Appointment> visits() =>
+        server.appointments.map(Appointment.fromRow).toList();
+
+    group('news', () {
+      late AppSettings settings;
+      late FakeAlerts alerts;
+
+      setUp(() async {
+        settings = await settingsWith();
+        alerts = FakeAlerts();
+        server.appointments.single['status'] = 'requested';
+      });
+
+      Future<void> seen({DateTime? at}) => announceVisits(
+        alerts,
+        settings,
+        visits(),
+        asked: at ?? now,
+        now: at ?? now,
+      );
+
+      test('each thing the clinic does is told once', () async {
+        await seen();
+        expect(alerts.shown, isEmpty);
+
+        server.clinicConfirms();
+        await seen();
+        await seen();
+        expect(alerts.shown.single, (
+          title: 'Appointment confirmed',
+          body:
+              'The clinic confirmed your visit with Dr. Amara Osei on '
+              'Wed 16 Sep at 9:00\u202fAM.',
+        ));
+
+        server.clinicMoves(moved, note: 'The doctor is away.');
+        await seen();
+        await seen();
+        expect(alerts.shown, hasLength(2));
+        expect(alerts.shown.last, (
+          title: 'Appointment moved',
+          body:
+              'The clinic moved your visit with Dr. Amara Osei to '
+              'Thu 17 Sep at 2:00\u202fPM. Tap to read its note.',
+        ));
+
+        server.clinicCancels();
+        await seen();
+        await seen();
+        expect(alerts.shown, hasLength(3));
+        expect(alerts.shown.last, (
+          title: 'Appointment cancelled',
+          body:
+              'The clinic cancelled your visit with Dr. Amara Osei on '
+              'Thu 17 Sep at 2:00\u202fPM.',
+        ));
+      });
+
+      test(
+        'a request that was moved at once is moved, not confirmed',
+        () async {
+          await seen();
+          server.clinicMoves(moved);
+          await seen();
+          expect(alerts.shown.single.title, 'Appointment moved');
+        },
+      );
+
+      test(
+        'nothing the first time, by the patient, or once it is over',
+        () async {
+          server.clinicCancels();
+          await seen();
+          expect(alerts.shown, isEmpty);
+
+          server.appointments.single.addAll({
+            'status': 'confirmed',
+            'cancelled_by': '',
+          });
+          await seen();
+          server.appointments.single.addAll({
+            'status': 'cancelled',
+            'cancelled_by': 'patient',
+          });
+          await seen();
+          expect(alerts.shown, isEmpty);
+
+          server.appointments.single['status'] = 'confirmed';
+          await seen();
+          server.clinicCancels();
+          await seen(at: DateTime(2026, 9, 16, 12));
+          expect(alerts.shown, isEmpty);
+        },
+      );
+
+      test('a lock screen shows the doctor and the time only', () async {
+        const secrets = {
+          'reason': 'Chest pain',
+          'specialty_name': 'Cardiology',
+          'service_name': 'Heart ultrasound',
+          'clinic': 'Heart Centre',
+          'address': '5 Acacia Ave',
+        };
+        server.appointments.single.addAll(secrets);
+        await seen();
+        server.clinicConfirms();
+        await seen();
+        server.clinicMoves(moved, note: 'Bring your ECG.');
+        await seen();
+        server.clinicCancels(note: 'Bring your ECG.');
+        await seen();
+        server.clinicConfirms();
+        final texts = [
+          for (final news in alerts.shown) '${news.title} ${news.body}',
+          for (final r in visitRemindersFor(visits(), now, use24Hour: true))
+            '${r.title} ${r.body}',
+        ];
+        expect(texts, hasLength(5));
+        for (final secret in [...secrets.values, 'ECG']) {
+          expect(texts.join(), isNot(contains(secret)));
+        }
+      });
+
+      test('has the time in the style of the phone or the settings', () async {
+        Future<String> confirmed() async {
+          server.appointments.single['status'] = 'requested';
+          await seen();
+          server.clinicConfirms();
+          await seen();
+          return alerts.shown.last.body;
+        }
+
+        expect(await confirmed(), contains('9:00\u202fAM'));
+        settings.deviceUses24Hour = true;
+        expect(await confirmed(), contains('09:00.'));
+        settings.clockStyle = ClockStyle.twelveHour;
+        expect(await confirmed(), contains('9:00\u202fAM'));
+      });
+    });
+
+    group('reminders', () {
+      List<(String, DateTime)> at(DateTime now) => [
+        for (final r in visitRemindersFor(visits(), now, use24Hour: true))
+          (r.title, r.at.toLocal()),
+      ];
+      final day = ('Appointment tomorrow', DateTime(2026, 9, 15, 9));
+      final hour = ('Appointment soon', DateTime(2026, 9, 16, 8));
+
+      test('a day and an hour before a confirmed visit', () {
+        expect(at(now), [day, hour]);
+        expect(
+          visitRemindersFor(visits(), now, use24Hour: true).first.body,
+          'Dr. Amara Osei, Wed 16 Sep at 09:00',
+        );
+        for (final status in ['requested', 'cancelled', 'completed']) {
+          server.appointments.single['status'] = status;
+          expect(at(now), isEmpty, reason: status);
+        }
+      });
+
+      test(
+        'one that is due stays for an hour, the longest Android may wait',
+        () {
+          expect(at(DateTime(2026, 9, 15, 9)), [day, hour]);
+          expect(at(DateTime(2026, 9, 15, 9, 59)), [day, hour]);
+          expect(at(DateTime(2026, 9, 15, 10)), [hour]);
+          expect(at(DateTime(2026, 9, 16, 9, 31)), isEmpty);
+        },
+      );
+
+      test('others when the visit moves', () {
+        final before = visitRemindersFor(visits(), now, use24Hour: true);
+        server.clinicMoves(moved);
+        final after = visitRemindersFor(visits(), now, use24Hour: true);
+        expect({
+          for (final r in [...before, ...after]) r.id,
+        }, hasLength(4));
+        expect(after.first.at.toLocal(), DateTime(2026, 9, 16, 14));
+      });
+    });
+
+    group('checked in the background', () {
+      late FakeAlerts alerts;
+      late AppSettings settings;
+
+      Future<void> check() async {
+        final store = InMemorySessionStore();
+        await store.write(session);
+        await checkServer(
+          backendFor(server, alerts: alerts, store: store),
+          settings,
+          now: now,
+        );
+      }
+
+      setUp(() async {
+        alerts = FakeAlerts()..watching = true;
+        settings = await settingsWith({'docme.calendar_on': false});
+        server.appointments.single['status'] = 'requested';
+        await check();
+      });
+
+      test('tells and plans, without the calendar, until it is over', () async {
+        expect(alerts.watching, isTrue);
+        expect(alerts.plannedVisits.last, isEmpty);
+
+        server.clinicConfirms();
+        await check();
+        await check();
+        expect(alerts.shown.single.title, 'Appointment confirmed');
+        expect(alerts.plannedVisits.last, hasLength(2));
+
+        server.clinicMoves(moved);
+        await check();
+        expect(alerts.shown.last.title, 'Appointment moved');
+        expect(
+          alerts.plannedVisits.last.last.at.toLocal(),
+          DateTime(2026, 9, 17, 13),
+        );
+
+        server.clinicCancels();
+        await check();
+        await check();
+        expect(alerts.shown, hasLength(3));
+        expect(alerts.plannedVisits.last, isEmpty);
+        expect(alerts.watching, isFalse);
+        // The medicines are not known here, so their reminders are left alone.
+        expect(alerts.planned, isEmpty);
+      });
+
+      test('changes nothing when the server cannot be reached', () async {
+        server.clinicConfirms();
+        await check();
+        final planned = alerts.plannedVisits.length;
+        server
+          ..clinicCancels()
+          ..intercept = (_) => throw http.ClientException('offline');
+        await check();
+        expect(alerts.plannedVisits, hasLength(planned));
+        expect(alerts.watching, isTrue);
+        server.intercept = null;
+        await check();
+        expect(alerts.shown.last.title, 'Appointment cancelled');
+      });
+
+      testWidgets('is not told again by the app', (tester) async {
+        server.clinicConfirms();
+        await check();
+        await pumpScreen(
+          tester,
+          shellFor(server, alerts: alerts),
+          settings: settings,
+        );
+        expect(alerts.shown, hasLength(1));
+        server.clinicMoves(moved);
+        _comeBack(tester);
+        await tester.pumpAndSettle();
+        await check();
+        expect(alerts.shown, hasLength(2));
+      });
+    });
+  });
+
+  testWidgets('signing out forgets the visits', (tester) async {
+    final settings = await settingsWith({'docme.calendar_on': false});
+    // This app has the real clock.
+    final server = FakeServer(clock: DateTime.now)
+      ..clinicMoves(DateTime.now().add(const Duration(days: 3)));
+    final alerts = FakeAlerts();
+    final backend = backendFor(
+      server,
+      alerts: alerts,
+      store: InMemorySessionStore()..write(session),
+    );
+    await backend.auth.restore();
+    await tester.pumpWidget(PatientApp(settings: settings, backend: backend));
+    await tester.pumpAndSettle();
+    expect((await settings.readVisits()).visits, hasLength(1));
+
+    await backend.auth.signOut();
+    await tester.pumpAndSettle();
+    expect(alerts.cleared, 1);
+    expect(alerts.plannedVisits, hasLength(1));
+    final known = await settings.readVisits();
+    expect(known.visits, isEmpty);
+    expect(known.asked, isNull);
+  });
+
   group('in the app', () {
     testWidgets('plans reminders again only when something changed', (
       tester,
@@ -231,11 +532,14 @@ void main() {
       final alerts = FakeAlerts();
       await pumpScreen(tester, shellFor(FakeServer(), alerts: alerts));
       expect(alerts.planned.single, hasLength(3));
-      expect(alerts.watching, isFalse);
+      expect(alerts.plannedVisits.single, hasLength(2));
+      // The clinic may still move or cancel the visit.
+      expect(alerts.watching, isTrue);
 
       await tester.pump(const Duration(seconds: 30));
       await tester.pumpAndSettle();
       expect(alerts.planned, hasLength(1));
+      expect(alerts.plannedVisits, hasLength(1));
 
       await tester.tap(find.text('Taken').first);
       await tester.pumpAndSettle();
@@ -249,6 +553,8 @@ void main() {
       _comeBack(tester);
       await tester.pumpAndSettle();
       expect(alerts.planned, hasLength(3));
+      expect(alerts.plannedVisits, hasLength(2));
+      expect(alerts.plannedVisits.last, alerts.plannedVisits.first);
     });
 
     testWidgets('keeps the reminders when the server cannot be reached', (
@@ -259,6 +565,7 @@ void main() {
         ..intercept = (_) => throw http.ClientException('offline');
       await pumpScreen(tester, shellFor(server, alerts: alerts));
       expect(alerts.planned, isEmpty);
+      expect(alerts.plannedVisits, isEmpty);
       expect(alerts.watching, isNull);
       expect(alerts.asked, isEmpty);
     });
@@ -291,6 +598,128 @@ void main() {
       alerts.open!(AlertTopic.order);
       await tester.pumpAndSettle();
       expect(find.text('Medicine orders'), findsOneWidget);
+      alerts.open!(AlertTopic.visit);
+      await tester.pumpAndSettle();
+      expect(find.text('Appointments'), findsOneWidget);
+      expect(find.text('Cancel appointment'), findsOneWidget);
+    });
+
+    testWidgets('a tap that starts the app waits for the list', (tester) async {
+      final alerts = FakeAlerts();
+      final server = FakeServer()
+        ..intercept = (_) => throw http.ClientException('offline');
+      await pumpScreen(tester, shellFor(server, alerts: alerts));
+      alerts.open!(AlertTopic.visit);
+      await tester.pumpAndSettle();
+      // Not that there are none.
+      expect(find.text('No upcoming appointments'), findsNothing);
+      server.intercept = null;
+      await tester.tap(find.text('Try again').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel appointment'), findsOneWidget);
+    });
+
+    testWidgets('a visit is followed while the app is open', (tester) async {
+      final alerts = FakeAlerts();
+      final server = FakeServer();
+      server.appointments.single['status'] = 'requested';
+      await pumpScreen(tester, shellFor(server, alerts: alerts));
+      expect(alerts.watching, isTrue);
+      expect(alerts.plannedVisits.single, isEmpty);
+
+      Future<void> halfAMinute() async {
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pumpAndSettle();
+      }
+
+      server.clinicConfirms();
+      await halfAMinute();
+      await halfAMinute();
+      expect(alerts.shown.single.title, 'Appointment confirmed');
+      expect(alerts.plannedVisits.last, hasLength(2));
+
+      server.clinicCancels();
+      await halfAMinute();
+      await halfAMinute();
+      expect(alerts.shown.last.title, 'Appointment cancelled');
+      expect(alerts.shown, hasLength(2));
+      expect(alerts.plannedVisits.last, isEmpty);
+      expect(alerts.watching, isFalse);
+    });
+
+    testWidgets('says nothing about what the user did', (tester) async {
+      resize(tester, const Size(390, 1900));
+      final alerts = FakeAlerts();
+      await pumpScreen(tester, shellFor(FakeServer(), alerts: alerts));
+      await tester.tap(find.text('Confirmed'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel appointment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel it'));
+      await tester.pumpAndSettle();
+      expect(alerts.shown, isEmpty);
+      expect(alerts.plannedVisits.last, isEmpty);
+      expect(alerts.watching, isFalse);
+    });
+
+    testWidgets('does not follow a visit when it cannot tell', (tester) async {
+      final alerts = FakeAlerts(
+        granted: AlertAccess.off,
+        onRequest: AlertAccess.off,
+      );
+      await pumpScreen(tester, shellFor(FakeServer(), alerts: alerts));
+      expect(alerts.asked, ['allow']);
+      expect(alerts.watching, isFalse);
+
+      alerts.granted = AlertAccess.on;
+      _comeBack(tester);
+      await tester.pumpAndSettle();
+      expect(alerts.watching, isTrue);
+    });
+
+    testWidgets('an older list does not undo what the background check did', (
+      tester,
+    ) async {
+      var now = morning();
+      final server = FakeServer(clock: () => now);
+      final alerts = FakeAlerts();
+      final calendar = FakeCalendar(granted: CalendarAccess.on);
+      final settings = await settingsWith({'docme.calendar_on': true});
+      final backend = backendFor(
+        server,
+        alerts: alerts,
+        calendar: calendar,
+        store: InMemorySessionStore()..write(session),
+      );
+      await pumpScreen(
+        tester,
+        HomeShell(backend: backend, session: session, clock: server.clock),
+        settings: settings,
+      );
+
+      now = now.add(const Duration(minutes: 15));
+      server.clinicMoves(DateTime(2026, 9, 17, 14));
+      await checkServer(backend, settings, now: now);
+      expect(alerts.shown.single.title, 'Appointment moved');
+      final planned = alerts.plannedVisits.length;
+      final reminders = alerts.plannedVisits.last;
+
+      // Opened again without a connection, with the list from before.
+      server.intercept = (_) => throw http.ClientException('offline');
+      _comeBack(tester);
+      await tester.pumpAndSettle();
+      expect(alerts.plannedVisits, hasLength(planned));
+      expect(
+        calendar.entries!.values.single.start.toLocal(),
+        DateTime(2026, 9, 17, 14),
+      );
+
+      server.intercept = null;
+      _comeBack(tester);
+      await tester.pumpAndSettle();
+      expect(alerts.plannedVisits.last, reminders);
+      expect(alerts.shown, hasLength(1));
+      expect(calendar.entries, hasLength(1));
     });
 
     testWidgets('asks for permission once', (tester) async {
@@ -316,7 +745,8 @@ void main() {
       final alerts = FakeAlerts(granted: AlertAccess.off);
       final server = FakeServer()
         ..medicines.clear()
-        ..doses.clear();
+        ..doses.clear()
+        ..appointments.clear();
       await pumpScreen(tester, shellFor(server, alerts: alerts));
       expect(alerts.asked, isEmpty);
     });
@@ -346,7 +776,7 @@ void main() {
     }
 
     Future<void> tap(WidgetTester tester) async {
-      await tester.tap(find.text('Doses and pharmacy orders'));
+      await tester.tap(find.text('Doses, visits and pharmacy orders'));
       await tester.pumpAndSettle();
     }
 
@@ -396,12 +826,20 @@ void main() {
 
     late List<(String, Object?)> calls;
     late List<int> pending;
+
+    /// Those of [pending] that are about a visit.
+    late Set<int> visits;
+
+    /// What the app was started with a tap on.
+    late String? launchedBy;
     late bool exact;
     late DeviceAlerts alerts;
 
     setUp(() {
       calls = [];
       pending = [];
+      visits = {};
+      launchedBy = null;
       exact = true;
       AndroidFlutterLocalNotificationsPlugin.registerWith();
       alerts = DeviceAlerts();
@@ -417,8 +855,23 @@ void main() {
           case 'pendingNotificationRequests':
             return [
               for (final id in pending)
-                {'id': id, 'title': '', 'body': '', 'payload': ''},
+                {
+                  'id': id,
+                  'title': '',
+                  'body': '',
+                  'payload': visits.contains(id) ? 'visit' : '',
+                },
             ];
+          case 'getNotificationAppLaunchDetails':
+            return {
+              'notificationLaunchedApp': launchedBy != null,
+              if (launchedBy != null)
+                'notificationResponse': {
+                  'notificationId': 1,
+                  'notificationResponseType': 0,
+                  'payload': launchedBy,
+                },
+            };
         }
         calls.add((
           call.method,
@@ -430,7 +883,11 @@ void main() {
             arguments['scheduledDateTime'] as String,
             (arguments['timeZoneName'], details['scheduleMode']),
           ));
-          expect(arguments['matchDateTimeComponents'], isNotNull);
+          // Only a medicine is every day.
+          expect(
+            arguments['matchDateTimeComponents'],
+            arguments['payload'] == 'visit' ? isNull : isNotNull,
+          );
         }
         return null;
       });
@@ -477,6 +934,52 @@ void main() {
       pending = [];
       await alerts.remind([reminder(1, DoseState.due)]);
       expect(calls, planned);
+    });
+
+    test(
+      'plans the reminders of a visit and leaves those of medicines',
+      () async {
+        pending = [1, 7, 8];
+        visits = {7, 8};
+        final past = DateTime.now().subtract(const Duration(minutes: 5));
+        await alerts.remindVisits([
+          (id: 5, title: '', body: '', at: DateTime.utc(2030, 7, 2, 7)),
+          // Its time has come, so Android may be about to show it.
+          (id: 8, title: '', body: '', at: past),
+          (id: 9, title: '', body: '', at: past),
+        ]);
+        expect(calls, [
+          ('cancel', 7),
+          ('zonedSchedule', 5),
+          // In UTC: the zones known to the app and to the phone can differ.
+          ('2030-07-02T07:00:00', ('Etc/UTC', 'exactAllowWhileIdle')),
+        ]);
+      },
+    );
+
+    test('planning medicines leaves the visits alone', () async {
+      pending = [1, 7, 8];
+      visits = {8};
+      await alerts.remind([reminder(1, DoseState.due)]);
+      expect(calls, [('cancel', 7)]);
+    });
+
+    test('a tap that started the app is reported once', () async {
+      launchedBy = 'visit';
+      final opened = <AlertTopic>[];
+      alerts.onOpen = opened.add;
+      await pumpEventQueue();
+      alerts.onOpen = null;
+      alerts.onOpen = opened.add;
+      await pumpEventQueue();
+      expect(opened, [AlertTopic.visit]);
+    });
+
+    test('a normal start opens nothing', () async {
+      final opened = <AlertTopic>[];
+      alerts.onOpen = opened.add;
+      await pumpEventQueue();
+      expect(opened, isEmpty);
     });
 
     test('still plans when reminders cannot be exact', () async {

@@ -2,12 +2,7 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/detail_page.dart';
-import '../../app/not_available.dart';
 import '../../app/photo_card.dart';
-import '../../app/result_builder.dart';
-import '../../app/select_chip.dart';
-import '../../app/text_field.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../../data/label.dart';

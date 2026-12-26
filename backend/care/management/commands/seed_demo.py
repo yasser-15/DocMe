@@ -23,6 +23,7 @@ from pharmacies.models import Pharmacy
 
 DEMO_EMAIL = "demo@docme.test"
 DEMO_PASSWORD = "docme-demo-pass"
+DEMO_DOCTOR_EMAIL = "doctor@docme.test"
 
 SPECIALTIES = [
     ("cardiology", "Cardiology"),
@@ -42,6 +43,8 @@ PROVIDERS = [
         "full_name": "Dr. Amara Osei",
         "specialty": "cardiology",
         "clinic": "St. Mary’s Clinic",
+        "phone": "+256 000 000 101",
+        "address": "11 Demo Road, Mulago",
         "bio": (
             "Treats high blood pressure, heart rhythm problems and heart disease linked to "
             "diabetes. Explains every result in plain language and agrees the plan with you."
@@ -84,6 +87,8 @@ PROVIDERS = [
         "full_name": "Dr. Ravi Menon",
         "specialty": "dermatology",
         "clinic": "Skin & Laser Centre",
+        "phone": "+256 000 000 102",
+        "address": "12 Demo Road, Kololo",
         "bio": (
             "Sees adults and children for eczema, acne, psoriasis and mole checks. Many "
             "follow-ups can be done by video."
@@ -118,6 +123,8 @@ PROVIDERS = [
         "full_name": "Dr. Lena Fischer",
         "specialty": "neurology",
         "clinic": "Northgate Health",
+        "phone": "+256 000 000 103",
+        "address": "13 Demo Road, Ntinda",
         "bio": (
             "Focuses on migraine, epilepsy and nerve pain. Offers home visits for patients who "
             "find travel difficult."
@@ -180,7 +187,7 @@ MEDICINES = [
 
 
 class Command(BaseCommand):
-    help = "Adds the demo doctors, pharmacies and a demo patient. Development only; safe to run again."
+    help = "Adds demo doctors, pharmacies and two demo accounts. Development only; safe to run again."
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -205,7 +212,9 @@ class Command(BaseCommand):
                 },
             )
         self.add_patient()
+        self.add_doctor()
         self.stdout.write(f"Demo data is ready. Sign in as {DEMO_EMAIL} / {DEMO_PASSWORD}")
+        self.stdout.write(f"In the doctors' app: {DEMO_DOCTOR_EMAIL} / {DEMO_PASSWORD}")
 
     def add_provider(self, full_name, specialty, services, reviews, **details):
         provider, _ = Provider.objects.update_or_create(
@@ -214,6 +223,7 @@ class Command(BaseCommand):
                 **details,
                 "specialty": Specialty.objects.get(slug=specialty),
                 "is_verified": True,
+                "is_listed": True,
                 "city": "Kampala",
                 "region": "Central Region",
                 "timezone": "Africa/Kampala",
@@ -268,9 +278,29 @@ class Command(BaseCommand):
         )
         in_two_days = timezone.now() + timedelta(days=2)
         start = next(s for s in open_starts(service, patient, 28) if s > in_two_days)
-        appointment = book(patient, service.pk, start, reason="Blood pressure check")
+        appointment = book(
+            patient,
+            service.pk,
+            start,
+            reason="Blood pressure check",
+            phone="+256 000 000 201",
+        )
         appointment.status = Appointment.Status.CONFIRMED
         appointment.save(update_fields=["status"])
+
+    def add_doctor(self):
+        """The account that manages the first demo doctor."""
+        doctor = User.objects.filter(email=DEMO_DOCTOR_EMAIL).first()
+        if doctor is None:
+            doctor = User.objects.create_user(
+                DEMO_DOCTOR_EMAIL,
+                DEMO_PASSWORD,
+                role=User.Role.PROVIDER,
+                full_name="Dr. Amara Osei",
+                country_code="UG",
+            )
+        if not Provider.objects.filter(user=doctor).exists():
+            Provider.objects.filter(full_name="Dr. Amara Osei").update(user=doctor)
 
     def add_medicines(self, patient):
         kampala = ZoneInfo("Africa/Kampala")

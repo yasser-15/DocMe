@@ -1,8 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../../app/formats.dart';
-import '../../../app/not_available.dart';
 import '../../../data/medicine_controller.dart';
 import '../../../data/photo_reader.dart';
 import '../../medicines/add_medicine_page.dart';

@@ -15,15 +15,17 @@ class ApiConfig {
   /// `DOCME_API_BASE_URL` wins when set. Otherwise the development server on
   /// [defaultHost], which the app picks per device: the Android emulator, for
   /// one, reaches its host machine at `10.0.2.2` rather than `localhost`.
-  factory ApiConfig.fromEnvironment({String defaultHost = 'localhost'}) {
+  factory ApiConfig.fromEnvironment({
+    String defaultHost = 'localhost',
+    int defaultTimeoutSeconds = 30,
+  }) {
     const baseUrl = String.fromEnvironment('DOCME_API_BASE_URL');
     return ApiConfig(
       baseUrl: baseUrl.isNotEmpty ? baseUrl : 'http://$defaultHost:8000',
-      timeout: const Duration(
-        seconds: int.fromEnvironment(
-          'DOCME_API_TIMEOUT_SECONDS',
-          defaultValue: 30,
-        ),
+      timeout: Duration(
+        seconds: const bool.hasEnvironment('DOCME_API_TIMEOUT_SECONDS')
+            ? const int.fromEnvironment('DOCME_API_TIMEOUT_SECONDS')
+            : defaultTimeoutSeconds,
       ),
       requireHttps: const bool.fromEnvironment('dart.vm.product'),
     );
@@ -60,6 +62,9 @@ class ApiClient {
     }
     return headers;
   }
+
+  /// The full address of a [path] the server sent, such as that of a photo.
+  Uri resolve(String path) => _buildUri(path);
 
   Uri _buildUri(String path, [Map<String, dynamic>? queryParams]) {
     final base = _config.baseUrl.endsWith('/')
@@ -264,6 +269,22 @@ class ApiClient {
   }) =>
       _send(
         () async => _client.put(
+          _buildUri(path),
+          headers: await _headers(token: token),
+          body: jsonEncode(body),
+        ),
+        mapper,
+        token: token,
+      );
+
+  Future<Result<T>> patch<T>(
+    String path, {
+    required Map<String, dynamic> body,
+    required String token,
+    required T Function(Map<String, dynamic>) mapper,
+  }) =>
+      _send(
+        () async => _client.patch(
           _buildUri(path),
           headers: await _headers(token: token),
           body: jsonEncode(body),

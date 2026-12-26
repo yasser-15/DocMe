@@ -13,6 +13,9 @@ class RegisterSerializer(serializers.Serializer):
         r"^[A-Za-z]{2}\Z",
         error_messages={"invalid": "Use a two-letter country code, such as UG."},
     )
+    role = serializers.ChoiceField(
+        [User.Role.PATIENT, User.Role.PROVIDER], default=User.Role.PATIENT
+    )
 
     def validate_country_code(self, value):
         return value.upper()

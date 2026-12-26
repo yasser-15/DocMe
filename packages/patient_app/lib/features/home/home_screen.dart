@@ -1,10 +1,9 @@
+import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/home_shell.dart';
-import '../../app/not_available.dart';
-import '../../app/result_builder.dart';
 import '../../data/backend.dart';
 import '../../data/health_controller.dart';
 import '../appointments/appointment_card.dart';
@@ -72,7 +71,7 @@ class HomeScreen extends StatelessWidget {
       HealthSection(health: health),
       // When neither could be loaded, one card with "Try again" is enough.
       if (medicines.isLoaded || account.appointments.failure == null)
-        _nextAppointment(context),
+        ..._nextAppointment(context),
       const _EmergencyCard(),
     ];
 
@@ -117,15 +116,21 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _nextAppointment(BuildContext context) {
+  /// With nothing else to come, also what the clinic cancelled.
+  List<Widget> _nextAppointment(BuildContext context) {
     final appointments = account.appointments;
-    final upcoming = appointments.upcoming;
-    if (upcoming.isNotEmpty) {
-      return AppointmentCard(
-        appointment: upcoming.first,
-        onTap: () => showAppointments(context, appointments),
-      );
-    }
+    AppointmentCard card(Appointment appointment) => AppointmentCard(
+      appointment: appointment,
+      onTap: () => showAppointments(context, appointments),
+    );
+    final next = appointments.upcoming.firstOrNull;
+    return next == null
+        ? [...appointments.cancelled.map(card), _noAppointment()]
+        : [card(next)];
+  }
+
+  Widget _noAppointment() {
+    final appointments = account.appointments;
     final failure = appointments.failure;
     if (failure != null) {
       return ContentCard(

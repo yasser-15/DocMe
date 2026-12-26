@@ -4,3 +4,9 @@ django-rest-knox==6.0.0
 dj-database-url==3.2.0
 psycopg[binary]==3.3.11
 tzdata==2026.6
+cryptography==51.0.1
+django-cors-headers==4.9.0
+icalendar==7.3.3
+Pillow==13.0.0
+recurring-ical-events==3.10.3
+requests==2.34.2

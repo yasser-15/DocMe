@@ -1,11 +1,7 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/detail_page.dart';
-import '../../app/formats.dart';
-import '../../app/not_available.dart';
 import '../../app/photo_card.dart';
-import '../../app/text_field.dart';
 import '../../app/wheel_sheet.dart';
 import '../../data/label.dart';
 import '../../data/medicine_controller.dart';

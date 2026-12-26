@@ -59,10 +59,19 @@ class RegisterTests(CleanCacheMixin, TestCase):
         self.assertEqual(response.json(), {"detail": "This email is already registered."})
         self.assertEqual(User.objects.count(), 1)
 
-    def test_role_and_staff_cannot_be_chosen(self):
-        self.register(role="provider", is_staff=True, is_superuser=True)
-        user = User.objects.get()
-        self.assertEqual((user.role, user.is_staff, user.is_superuser), ("patient", False, False))
+    def test_staff_cannot_be_chosen(self):
+        for role in ("patient", "provider"):
+            with self.subTest(role=role):
+                email = f"{role}@example.com"
+                self.register(email=email, role=role, is_staff=True, is_superuser=True)
+                user = User.objects.get(email=email)
+                self.assertEqual((user.role, user.is_staff, user.is_superuser), (role, False, False))
+
+    def test_only_patients_and_doctors_can_register(self):
+        for role in ("admin", "staff", ""):
+            with self.subTest(role=role):
+                self.assertEqual(self.register(role=role).status_code, 400)
+        self.assertEqual(User.objects.count(), 0)
 
     def test_password_rules(self):
         for password in ("short1", "password123", "8264019375", "new.person@example.com"):

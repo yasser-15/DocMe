@@ -1,7 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/detail_page.dart';
 import '../../data/alerts.dart';
 import '../../data/app_settings.dart';
 import '../../data/phone_calendar.dart';

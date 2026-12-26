@@ -9,9 +9,9 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Lets you choose a photo of a medicine label or prescription.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Adds your confirmed visits to a DocMe calendar and reminds you before them. Your other calendars are not read or changed.</string>
+	<string>Adds your confirmed visits to a DocMe calendar and moves them when the clinic does. Your other calendars are not read or changed.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Adds your confirmed visits to a DocMe calendar and reminds you before them. Your other calendars are not read or changed.</string>
+	<string>Adds your confirmed visits to a DocMe calendar and moves them when the clinic does. Your other calendars are not read or changed.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Shows your steps, sleep, heart rate, blood pressure, blood glucose and weight in charts. The readings stay on this device.</string>
 	<key>NSHealthUpdateUsageDescription</key>

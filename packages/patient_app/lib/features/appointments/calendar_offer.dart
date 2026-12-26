@@ -1,6 +1,6 @@
+import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/not_available.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../../data/phone_calendar.dart';
@@ -20,8 +20,9 @@ Future<void> offerCalendar(BuildContext context, Account account) async {
     title: 'Add visits to your calendar?',
     message:
         'When a clinic confirms a visit, DocMe can add it to your phone’s '
-        'calendar and remind you a day and an hour before. The entry has the '
-        'doctor and the place, never your medical problem.',
+        'calendar, and move it when the clinic does. The entry has the doctor '
+        'and the place, never your medical problem. The reminders before a '
+        'visit come from DocMe, not from the calendar.',
     action: 'Add them',
     keep: 'Not now',
     isDestructive: false,

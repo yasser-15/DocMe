@@ -77,12 +77,57 @@ class Provider(models.Model):
         validators=[validate_timezone],
         help_text="Opening times are in this zone, for example Africa/Kampala.",
     )
+    # The account that manages this profile. Empty for one added in the admin.
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="provider",
+    )
+    phone = models.CharField("clinic phone", max_length=32, blank=True)
+    address = models.CharField("clinic address", max_length=300, blank=True)
+    is_listed = models.BooleanField(
+        "patients can find them",
+        default=False,
+        help_text="Ticked by itself once their Google Business account shows more than 5 reviews.",
+    )
 
     class Meta:
         ordering = ["full_name"]
 
     def __str__(self):
         return self.full_name
+
+
+class ProviderPhoto(models.Model):
+    """In the database like the prescription photos, so there is no file storage to run."""
+
+    class Source(models.TextChoices):
+        UPLOAD = "upload"
+        GOOGLE = "google"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    provider = models.ForeignKey(Provider, on_delete=models.CASCADE, related_name="photos")
+    jpeg = models.BinaryField()
+    source = models.CharField(max_length=10, choices=Source, default=Source.UPLOAD)
+    # Google's name for it, so that importing again does not add it twice.
+    external_id = models.CharField(max_length=300, blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ["position", "created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "external_id"],
+                condition=~Q(external_id=""),
+                name="provider_photo_external_unique",
+            )
+        ]
+
+    def __str__(self):
+        return f"Photo of {self.provider}"
 
 
 class Service(models.Model):
@@ -147,6 +192,10 @@ class Appointment(models.Model):
         CANCELLED = "cancelled"
         NO_SHOW = "no_show"
 
+    class CancelledBy(models.TextChoices):
+        PATIENT = "patient"
+        CLINIC = "clinic"
+
     # These hold the time for both the provider and the patient.
     ACTIVE = [Status.REQUESTED, Status.CONFIRMED]
 
@@ -160,6 +209,12 @@ class Appointment(models.Model):
     visit_mode = models.CharField(max_length=10, choices=VisitMode)
     reason = models.TextField(blank=True)
     address = models.TextField(blank=True)
+    # So that the clinic can call to confirm or to agree on another time.
+    patient_phone = models.CharField(max_length=32, blank=True)
+    cancelled_by = models.CharField(max_length=10, choices=CancelledBy, blank=True)
+    clinic_note = models.TextField(
+        blank=True, max_length=300, help_text="From the clinic. The patient sees this."
+    )
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     price = models.DecimalField(max_digits=10, decimal_places=2)
@@ -199,6 +254,10 @@ class Appointment(models.Model):
 
 
 class Review(models.Model):
+    class Source(models.TextChoices):
+        DOCME = "docme"
+        GOOGLE = "google"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     provider = models.ForeignKey(Provider, on_delete=models.CASCADE, related_name="reviews")
     appointment = models.OneToOneField(
@@ -208,12 +267,21 @@ class Review(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(5)]
     )
     review = models.TextField(blank=True)
+    source = models.CharField(max_length=10, choices=Source, default=Source.DOCME)
+    # Only for reviews from Google, where the name is public and has to be shown.
+    author_name = models.CharField(max_length=150, blank=True)
+    external_id = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            models.CheckConstraint(condition=Q(stars__range=(1, 5)), name="review_stars_valid")
+            models.CheckConstraint(condition=Q(stars__range=(1, 5)), name="review_stars_valid"),
+            models.UniqueConstraint(
+                fields=["provider", "external_id"],
+                condition=~Q(external_id=""),
+                name="review_external_unique",
+            ),
         ]
 
     def __str__(self):

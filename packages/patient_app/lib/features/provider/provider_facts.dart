@@ -2,9 +2,9 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
 import '../../data/app_settings.dart';
 import '../../data/location.dart';
+import '../../app/distance.dart';
 
 DocMeAccent accentFor(Provider provider) => switch (provider.specialty) {
   'Cardiology' => DocMeAccent.emergency,
@@ -36,13 +36,21 @@ class Fact extends StatelessWidget {
   }
 }
 
-Fact ratingFact(Provider provider) => Fact(
-  CupertinoIcons.star_fill,
-  switch (provider.averageRating) {
-    null => 'New',
-    final average => '${average.toStringAsFixed(1)} (${provider.reviewCount})',
-  },
-);
+/// The ratings on DocMe and on Google. Google does not allow one figure for both.
+List<Fact> ratingFacts(Provider provider) => [
+  if (provider.averageRating case final average?)
+    Fact(
+      CupertinoIcons.star_fill,
+      '${average.toStringAsFixed(1)} (${provider.reviewCount})',
+    )
+  else if (provider.googleRating == null)
+    const Fact(CupertinoIcons.star_fill, 'New'),
+  if (provider.googleRating case final rating?)
+    Fact(
+      CupertinoIcons.star,
+      '${rating.toStringAsFixed(1)} on Google (${provider.googleReviewCount})',
+    ),
+];
 
 /// Distance in the user's unit, or null when either end is unknown.
 Fact? distanceFact(BuildContext context, Provider provider, LatLng? from) {

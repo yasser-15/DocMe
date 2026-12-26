@@ -2,6 +2,7 @@ import 'dart:async';
 import '../api/api_client.dart';
 import '../failure.dart';
 import '../models/auth_session.dart';
+import '../models/identity.dart';
 
 /// Sign-up and sign-in for Django backend.
 class AuthRepository {
@@ -53,12 +54,14 @@ class AuthRepository {
     required String password,
     required String fullName,
     required String countryCode,
+    UserRole role = UserRole.patient,
   }) =>
       _authenticate('/api/auth/register/', {
         'email': email,
         'password': password,
         'full_name': fullName,
         'country_code': countryCode,
+        if (role != UserRole.patient) 'role': role.toDb,
       });
 
   Future<Result<AuthSession>> _authenticate(

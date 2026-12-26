@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../../app/formats.dart';
 import '../../../data/medicine_controller.dart';
 
 /// The day from midnight to midnight as an arc, with a point for each dose:

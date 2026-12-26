@@ -1,8 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/detail_page.dart';
-import '../../app/formats.dart';
 import '../../data/days.dart';
 import '../../data/health_controller.dart';
 import '../../data/health_source.dart';

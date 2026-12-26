@@ -1,11 +1,12 @@
 import 'package:docme_core/docme_core.dart';
+import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'not_available.dart';
+Uri callLink(Pharmacy pharmacy) => phoneLink(pharmacy.phone);
 
-Uri callLink(Pharmacy pharmacy) =>
-    Uri(scheme: 'tel', path: pharmacy.phone.replaceAll(RegExp('[^0-9+]'), ''));
+Uri phoneLink(String phone) =>
+    Uri(scheme: 'tel', path: phone.replaceAll(RegExp('[^0-9+]'), ''));
 
 /// Opens in the phone's own maps app.
 Uri mapLink(Pharmacy pharmacy, TargetPlatform platform) {

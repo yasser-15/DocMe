@@ -2,11 +2,12 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/not_available.dart';
+import '../../app/not_loaded.dart';
 import '../../data/appointment_controller.dart';
 import 'appointment_card.dart';
 
-/// Every upcoming appointment, each with a way to cancel it.
+/// Every upcoming appointment, each with a way to cancel it, and those the clinic
+/// cancelled.
 Future<void> showAppointments(
   BuildContext context,
   AppointmentController appointments,
@@ -17,8 +18,15 @@ Future<void> showAppointments(
     builder: (_) => ListenableBuilder(
       listenable: appointments,
       builder: (context, _) {
+        if (!appointments.isLoaded) {
+          return NotLoaded(
+            failure: appointments.failure,
+            onRetry: appointments.load,
+          );
+        }
         final upcoming = appointments.upcoming;
-        if (upcoming.isEmpty) {
+        final cancelled = appointments.cancelled;
+        if (upcoming.isEmpty && cancelled.isEmpty) {
           return const EmptyState(
             icon: CupertinoIcons.calendar,
             title: 'No upcoming appointments',
@@ -29,6 +37,8 @@ Future<void> showAppointments(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
+            for (final appointment in cancelled)
+              AppointmentCard(appointment: appointment),
             for (final appointment in upcoming)
               AppointmentCard(
                 appointment: appointment,

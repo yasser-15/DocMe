@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:docme_core/docme_core.dart';
+import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:patient_app/app/text_field.dart';
 import 'package:patient_app/data/backend.dart';
 import 'package:patient_app/data/record_controller.dart';
 import 'package:patient_app/features/profile/profile_screen.dart';

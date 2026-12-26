@@ -86,6 +86,19 @@ class FakeServer {
   /// Newest first.
   final orders = <Map<String, Object?>>[];
 
+  /// The user's own, as the last booking left it.
+  String phone = '+256 700 000 111';
+
+  Map<String, Object?> get profile => {
+    'id': 'u1',
+    'role': 'patient',
+    'full_name': 'Joseph Kato',
+    'phone': phone,
+    'country_code': 'UG',
+    'locale': 'en',
+    'created_at': '2026-03-10T09:00:00Z',
+  };
+
   /// Null until the user has added their identity card.
   Map<String, Object?>? file;
 
@@ -122,14 +135,7 @@ class FakeServer {
     }
     if (path == '/api/auth/logout/') return http.Response('', 204);
     if (path == '/api/profile/') {
-      return _json(200, {
-        'id': 'u1',
-        'role': 'patient',
-        'full_name': 'Joseph Kato',
-        'country_code': 'UG',
-        'locale': 'en',
-        'created_at': '2026-03-10T09:00:00Z',
-      });
+      return _json(200, profile);
     }
     if (path == '/api/specialties/') {
       return _list([
@@ -162,13 +168,26 @@ class FakeServer {
       ]);
     }
     if (path == '/api/appointments/' && request.method == 'GET') {
-      return _list(appointments);
+      return _list([
+        for (final a in appointments)
+          if (query['upcoming'] != 'true' ||
+              _isActive(a) &&
+                  DateTime.parse('${a['ends_at']}').isAfter(clock()))
+            a,
+      ]);
     }
     if (path == '/api/appointments/') {
       final serviceId = body()['service_id']! as String;
       if ('${body()['reason'] ?? ''}'.trim().isEmpty) {
         return _json(400, {
           'reason': ['Say what the problem is.'],
+        });
+      }
+      final atHome = _service(serviceId)['visit_mode'] == 'home_visit';
+      final number = atHome ? '' : '${body()['phone'] ?? ''}'.trim();
+      if (!atHome && !_phone.hasMatch(number)) {
+        return _json(400, {
+          'phone': ['Enter a phone number the clinic can call.'],
         });
       }
       final start = DateTime.parse(body()['starts_at']! as String).toLocal();
@@ -181,6 +200,7 @@ class FakeServer {
         'address': body()['address'] ?? '',
       };
       appointments.add(created);
+      if (number.isNotEmpty) phone = number;
       return _json(201, created);
     }
     if (path.startsWith('/api/record/')) return _record(request, body);
@@ -197,8 +217,10 @@ class FakeServer {
     }
     if (parts.length > 4 && parts[4] == 'cancel') {
       final found = appointments.firstWhere((a) => a['id'] == parts[3]);
-      appointments.remove(found);
-      return _json(200, {...found, 'status': 'cancelled'});
+      found
+        ..['status'] = 'cancelled'
+        ..['cancelled_by'] = 'patient';
+      return _json(200, found);
     }
     if (path == '/api/doses/') {
       return _list([
@@ -317,6 +339,33 @@ class FakeServer {
     return http.Response('', 204);
   }
 
+  /// What the clinic does with the visit [id], or the first one.
+  void clinicConfirms([String? id]) => _visit(id)['status'] = 'confirmed';
+
+  void clinicMoves(DateTime start, {String? id, String note = ''}) {
+    final visit = _visit(id);
+    final length = DateTime.parse('${visit['ends_at']}')
+        .difference(DateTime.parse('${visit['starts_at']}'));
+    visit.addAll({
+      'status': 'confirmed',
+      'starts_at': _utc(start),
+      'ends_at': _utc(start.add(length)),
+      'clinic_note': note,
+    });
+  }
+
+  void clinicCancels({String? id, String note = ''}) => _visit(id).addAll({
+    'status': 'cancelled',
+    'cancelled_by': 'clinic',
+    'clinic_note': note,
+  });
+
+  Map<String, Object?> _visit(String? id) =>
+      appointments.firstWhere((a) => id == null || a['id'] == id);
+
+  static bool _isActive(Map<String, Object?> appointment) =>
+      ['requested', 'confirmed'].contains(appointment['status']);
+
   /// Local starts that have not passed and overlap nothing booked.
   List<DateTime> _open(String serviceId, int days) {
     final (:weekdays, :times) = _hours[serviceId]!;
@@ -333,6 +382,7 @@ class FakeServer {
                   start.isAfter(now) &&
                   !appointments.any(
                     (a) =>
+                        _isActive(a) &&
                         start.isBefore(DateTime.parse('${a['ends_at']}')) &&
                         start
                             .add(length)
@@ -360,6 +410,8 @@ class FakeServer {
       'visit_mode': service['visit_mode'],
       'reason': '',
       'address': '',
+      'cancelled_by': '',
+      'clinic_note': '',
       'provider_name': provider['full_name'],
       'specialty_name': provider['specialty_name'],
       'clinic': provider['clinic'],
@@ -374,6 +426,9 @@ class FakeServer {
     };
   }
 }
+
+/// At least 6 digits, and nothing else than spaces and + ( ) - . with them.
+final _phone = RegExp(r'^(?=(?:[^0-9]*[0-9]){6})[0-9 +().-]{6,32}$');
 
 /// The identity number of someone else.
 const takenNumber = 'X999999';
@@ -433,6 +488,9 @@ Map<String, Object?> _provider(
   required List<Map<String, Object?>> services,
   double? rating,
   int reviewCount = 0,
+  double? googleRating,
+  int googleReviewCount = 0,
+  List<Map<String, Object?>> photos = const [],
 }) => {
   'id': id,
   'full_name': name,
@@ -449,6 +507,11 @@ Map<String, Object?> _provider(
   'longitude': 32.5811,
   'average_rating': rating,
   'review_count': reviewCount,
+  'google_rating': googleRating,
+  'google_review_count': googleReviewCount,
+  'phone': '+256 (0) 414-000 001',
+  'address': '7 Hospital Road, Kampala',
+  'photos': photos,
   'from_price': fromPrice,
   'currency': 'USD',
   'services': services,
@@ -463,6 +526,12 @@ final providers = [
     fromPrice: '90.00',
     rating: 4.666666,
     reviewCount: 3,
+    googleRating: 4.8,
+    googleReviewCount: 128,
+    photos: [
+      {'id': 'p1', 'path': '/api/photos/p1/', 'source': 'upload'},
+      {'id': 'p2', 'path': '/api/photos/p2/', 'source': 'google'},
+    ],
     services: [
       _offer('osei', 'in_person', 'In person', '120.00', 30),
       _offer('osei', 'video', 'Video call', '90.00', 20),
@@ -504,8 +573,21 @@ final reviews = {
         'provider_id': 'osei',
         'stars': stars,
         'review': text,
+        'author_name': '',
+        'source': 'docme',
         'created_at': '2026-0${8 - i}-12T09:00:00Z',
       },
+  ],
+  'menon': [
+    {
+      'id': 'g1',
+      'provider_id': 'menon',
+      'stars': 4,
+      'review': 'Kind, and quick to answer.',
+      'author_name': 'Ann Example',
+      'source': 'google',
+      'created_at': '2026-08-12T09:00:00Z',
+    },
   ],
 };
 
@@ -598,6 +680,9 @@ class FakeAlerts implements Alerts {
 
   /// Each time the reminders were replaced.
   final planned = <List<Reminder>>[];
+
+  /// The same for the reminders about visits.
+  final plannedVisits = <List<VisitReminder>>[];
   final shown = <({String title, String body})>[];
   bool? watching;
   int cleared = 0;
@@ -624,6 +709,17 @@ class FakeAlerts implements Alerts {
 
   @override
   Future<void> remind(List<Reminder> reminders) async => planned.add(reminders);
+
+  @override
+  Future<void> remindVisits(List<VisitReminder> reminders) async =>
+      plannedVisits.add(reminders);
+
+  @override
+  Future<void> showVisit({
+    required int id,
+    required String title,
+    required String body,
+  }) async => shown.add((title: title, body: body));
 
   @override
   Future<void> showOrder({
@@ -661,6 +757,9 @@ class FakeCalendar implements PhoneCalendar {
   Map<String, CalendarEntry>? entries;
   int _added = 0;
 
+  /// The entries whose reminders were taken out.
+  final quieted = <String>[];
+
   @override
   Future<CalendarAccess> access() async => granted;
 
@@ -687,6 +786,21 @@ class FakeCalendar implements PhoneCalendar {
     entries![id] = entry;
     return id;
   }
+
+  @override
+  Future<void> move(String id, DateTime start, DateTime end) async {
+    if (entries![id] case final entry?) {
+      entries![id] = (
+        title: entry.title,
+        place: entry.place,
+        start: start,
+        end: end,
+      );
+    }
+  }
+
+  @override
+  Future<void> removeReminders(String id) async => quieted.add(id);
 
   @override
   Future<void> remove(String id) async => entries!.remove(id);
@@ -807,6 +921,7 @@ Account accountFor(
     clock: server.clock,
   );
   addTearDown(account.dispose);
+  account.profile.value = Profile.fromRow(server.profile);
   return account;
 }
 

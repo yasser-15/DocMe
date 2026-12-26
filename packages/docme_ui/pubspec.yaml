@@ -9,8 +9,11 @@ environment:
 
 dependencies:
   cupertino_icons: ^2.0.0
+  docme_core:
+    path: ../docme_core
   flutter:
     sdk: flutter
+  intl: ^0.20.3
   liquid_glass_widgets: ^1.8.1
 
 dev_dependencies:

@@ -10,6 +10,7 @@ import '../data/alerts.dart';
 import '../data/app_settings.dart';
 import '../data/backend.dart';
 import '../data/health_controller.dart';
+import '../features/appointments/appointments_sheet.dart';
 import '../features/appointments/calendar_offer.dart';
 import '../features/discover/discover_screen.dart';
 import '../features/home/home_screen.dart';
@@ -18,8 +19,6 @@ import '../features/notifications/notifications_sheet.dart';
 import '../features/pharmacy/orders.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/records/records_screen.dart';
-import 'nav_rail.dart';
-import 'not_available.dart';
 
 enum AppTab {
   today('Today', CupertinoIcons.house, CupertinoIcons.house_fill),
@@ -92,6 +91,7 @@ class _HomeShellState extends State<HomeShell> {
       if (mounted) await offerCalendar(context, _account);
     },
   );
+  late final StreamSubscription<AuthSession?> _sessions;
   late final Timer _clock;
   late final AppLifecycleListener _lifecycle;
   final _visited = {AppTab.today};
@@ -104,7 +104,16 @@ class _HomeShellState extends State<HomeShell> {
       _account.medicines.tick();
       final state = WidgetsBinding.instance.lifecycleState;
       final isOpen = state == null || state == AppLifecycleState.resumed;
-      if (isOpen && _account.orders.hasOpen) _account.orders.load();
+      if (!isOpen) return;
+      if (_account.orders.hasOpen) _account.orders.load();
+      if (_account.appointments.upcoming.isNotEmpty) {
+        _account.appointments.load();
+      }
+    });
+    // Signing out clears the phone before this widget is gone. Nothing may be
+    // planned again after that.
+    _sessions = widget.backend.auth.changes.listen((session) {
+      if (session == null) _alerts.dispose();
     });
     widget.backend.alerts.onOpen = _openAlert;
     _refresh();
@@ -125,6 +134,7 @@ class _HomeShellState extends State<HomeShell> {
   void _openAlert(AlertTopic topic) => switch (topic) {
     AlertTopic.dose => showDoseLog(context, _account.medicines),
     AlertTopic.order => showOrders(context, _account.orders),
+    AlertTopic.visit => showAppointments(context, _account.appointments),
   };
 
   Future<bool> _offerOnTime() async =>
@@ -133,9 +143,9 @@ class _HomeShellState extends State<HomeShell> {
         context,
         title: 'Get reminders on time?',
         message:
-            'To save battery, your phone can deliver medicine reminders up to '
-            'an hour late. Allow alarms for DocMe on the next screen to get '
-            'them on the minute.',
+            'To save battery, your phone can deliver reminders up to an hour '
+            'late. Allow alarms for DocMe on the next screen to get them on '
+            'the minute.',
         action: 'Continue',
         keep: 'Not now',
         isDestructive: false,
@@ -143,6 +153,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _sessions.cancel();
     _clock.cancel();
     _lifecycle.dispose();
     widget.backend.alerts.onOpen = null;
@@ -209,7 +220,18 @@ class _HomeShellState extends State<HomeShell> {
             left: 0,
             top: 0,
             bottom: 0,
-            child: NavRail(selected: _tab, onSelected: _select),
+            child: NavRail(
+              places: [
+                for (final tab in AppTab.values)
+                  (
+                    label: tab.label,
+                    icon: tab.icon,
+                    activeIcon: tab.activeIcon,
+                  ),
+              ],
+              selected: _tab.index,
+              onSelected: (index) => _select(AppTab.values[index]),
+            ),
           ),
       ],
       body: MediaQuery(

@@ -1,4 +1,6 @@
+import 'package:docme_core/docme_core.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum Appearance {
@@ -33,6 +35,15 @@ enum DistanceUnit {
   final String label;
 }
 
+/// A visit as the user last heard of it.
+typedef KnownVisit = ({
+  AppointmentStatus status,
+  DateTime start,
+
+  /// Whether the clinic moved it.
+  bool moved,
+});
+
 /// The user's preferences, saved on this device.
 class AppSettings extends ChangeNotifier {
   AppSettings(this._prefs);
@@ -47,8 +58,12 @@ class AppSettings extends ChangeNotifier {
   static const _askedAlertsKey = 'docme.asked_for_alerts';
   static const _askedOnTimeKey = 'docme.asked_for_on_time';
   static const _orderStatusesKey = 'docme.order_statuses';
+  static const _visitsKey = 'docme.visits';
+  static const _visitsAskedKey = 'docme.visits_asked';
+  static const _device24HourKey = 'docme.device_24_hour';
   static const _calendarKey = 'docme.calendar_on';
   static const _calendarEntriesKey = 'docme.calendar_entries';
+  static const _calendarQuietKey = 'docme.calendar_quiet';
 
   Appearance get appearance =>
       Appearance.values.asNameMap()[_prefs.getString(_appearanceKey)] ??
@@ -59,6 +74,13 @@ class AppSettings extends ChangeNotifier {
       ClockStyle.values.asNameMap()[_prefs.getString(_clockKey)] ??
       ClockStyle.device;
   set clockStyle(ClockStyle value) => _save(_clockKey, value.name);
+
+  /// Saved, because the background check cannot ask the phone.
+  set deviceUses24Hour(bool value) => _prefs.setBool(_device24HourKey, value);
+
+  /// For the times in notifications.
+  bool get use24Hour =>
+      clockStyle.use24Hour ?? _prefs.getBool(_device24HourKey) ?? false;
 
   DistanceUnit get distanceUnit =>
       DistanceUnit.values.asNameMap()[_prefs.getString(_distanceKey)] ??
@@ -99,6 +121,72 @@ class AppSettings extends ChangeNotifier {
         for (final MapEntry(:key, :value) in statuses.entries) '$key $value',
       ]);
 
+  /// The visits still to come, by id, and when the server was asked for them.
+  Future<({DateTime? asked, Map<String, KnownVisit> visits})>
+  readVisits() async {
+    // The background check writes it too, outside this copy of the app.
+    await _prefs.reload();
+    _updateMoved();
+    final asked = _prefs.getInt(_visitsAskedKey);
+    return (
+      asked: asked == null ? null : DateTime.fromMillisecondsSinceEpoch(asked),
+      visits: _visits,
+    );
+  }
+
+  Future<void> writeVisits(
+    Map<String, KnownVisit> visits, {
+    required DateTime? asked,
+  }) async {
+    final saved = [
+      asked == null
+          ? _prefs.remove(_visitsAskedKey)
+          : _prefs.setInt(_visitsAskedKey, asked.millisecondsSinceEpoch),
+      _prefs.setStringList(_visitsKey, [
+        for (final MapEntry(:key, :value) in visits.entries)
+          '$key ${value.status.name} ${value.start.millisecondsSinceEpoch}'
+              '${value.moved ? ' moved' : ''}',
+      ]),
+    ];
+    _updateMoved();
+    await saved.wait;
+  }
+
+  Map<String, KnownVisit> get _visits => {
+    for (final entry in _prefs.getStringList(_visitsKey) ?? const [])
+      if (entry.split(' ') case [
+        final id,
+        final status,
+        final start,
+        ...final rest,
+      ])
+        id: (
+          status: AppointmentStatus.values.byName(status),
+          start: DateTime.fromMillisecondsSinceEpoch(int.parse(start)),
+          moved: rest.isNotEmpty,
+        ),
+  };
+
+  /// The ids of the visits to come that the clinic moved.
+  Set<String> get movedVisits => _moved;
+  late Set<String> _moved = _readMoved();
+
+  Set<String> _readMoved() => {
+    for (final MapEntry(:key, :value) in _visits.entries)
+      if (value.moved) key,
+  };
+
+  void _updateMoved() {
+    final moved = _readMoved();
+    if (setEquals(moved, _moved)) return;
+    _moved = moved;
+    notifyListeners();
+  }
+
+  /// Whether the reminders that calendar entries used to have are taken out.
+  bool get calendarIsQuiet => _prefs.getBool(_calendarQuietKey) ?? false;
+  set calendarIsQuiet(bool value) => _prefs.setBool(_calendarQuietKey, value);
+
   /// Whether confirmed visits go into the phone's calendar. Null until asked.
   bool? get calendarOn => _prefs.getBool(_calendarKey);
   set calendarOn(bool? value) {
@@ -108,7 +196,8 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What was added to the calendar and when it starts, by appointment id.
+  /// What was added to the calendar and when the visit starts, by appointment
+  /// id.
   Future<Map<String, ({String id, DateTime start})>>
   readCalendarEntries() async {
     // The background check writes it too, outside this copy of the app.

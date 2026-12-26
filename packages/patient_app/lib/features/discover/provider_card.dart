@@ -2,11 +2,11 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
 import '../../data/backend.dart';
 import '../appointments/visit_mode_icon.dart';
 import '../provider/provider_facts.dart';
 import '../provider/provider_page.dart';
+import '../provider/provider_photo.dart';
 
 /// One provider in the Discover results.
 class ProviderCard extends StatelessWidget {
@@ -32,10 +32,7 @@ class ProviderCard extends StatelessWidget {
           Row(
             spacing: 14,
             children: [
-              InitialsAvatar(
-                initials: provider.initials,
-                accent: accentFor(provider),
-              ),
+              ProviderAvatar(provider: provider, account: account),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -63,8 +60,10 @@ class ProviderCard extends StatelessWidget {
             spacing: 16,
             runSpacing: 6,
             children: [
-              ratingFact(provider),
+              ...ratingFacts(provider),
               ?distanceFact(context, provider, account.location.value),
+              if (provider.address case final address? when address.isNotEmpty)
+                Fact(CupertinoIcons.map_pin_ellipse, address),
               if (provider.fromPrice case final price?)
                 Fact(
                   CupertinoIcons.tag_fill,

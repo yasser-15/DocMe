@@ -1,7 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/not_available.dart';
 import '../../data/app_settings.dart';
 import '../../data/phone_calendar.dart';
 
@@ -72,7 +71,7 @@ class _CalendarTileState extends State<CalendarTile> {
           subtitle: switch (access) {
             null => 'Checking…',
             CalendarAccess.unsupported => 'Not available on this device',
-            _ when isOn => 'On, with reminders a day and an hour before',
+            _ when isOn => 'On. The reminders come from DocMe',
             _ => 'Off. Tap to turn on',
           },
           onTap: access == null || access == CalendarAccess.unsupported

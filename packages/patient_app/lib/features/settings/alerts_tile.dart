@@ -55,7 +55,7 @@ class _AlertsTileState extends State<AlertsTile> {
             ? CupertinoIcons.bell_slash_fill
             : CupertinoIcons.bell_fill,
         accent: DocMeAccent.primary,
-        title: 'Doses and pharmacy orders',
+        title: 'Doses, visits and pharmacy orders',
         subtitle: switch (_access) {
           null => 'Checking…',
           AlertAccess.unsupported => 'Not available on this device',

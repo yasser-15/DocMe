@@ -142,6 +142,28 @@ class Specialty {
   );
 }
 
+/// A picture of a clinic or doctor.
+class ProviderPhoto {
+  const ProviderPhoto({
+    required this.id,
+    required this.path,
+    this.isFromGoogle = false,
+  });
+
+  final String id;
+
+  /// On the server; `ApiClient.resolve` turns it into a full address. Anyone who
+  /// has it may load the photo, so no token is needed.
+  final String path;
+  final bool isFromGoogle;
+
+  static ProviderPhoto fromRow(Map<String, dynamic> row) => ProviderPhoto(
+    id: readId(row, 'id'),
+    path: row['path']! as String,
+    isFromGoogle: row['source'] == 'google',
+  );
+}
+
 /// A clinician, as discovery needs them.
 ///
 /// A flat projection of `profiles` ⋈ `provider_profiles` ⋈ `specialties` plus
@@ -169,6 +191,11 @@ class Provider {
     this.distanceKm,
     this.fromPrice,
     this.currency,
+    this.phone,
+    this.address,
+    this.photos = const [],
+    this.googleRating,
+    this.googleReviewCount = 0,
   });
 
   final String id;
@@ -197,6 +224,16 @@ class Provider {
   /// Cheapest published service price, so a result card can show a number.
   final num? fromPrice;
   final String? currency;
+
+  /// Of the clinic.
+  final String? phone;
+  final String? address;
+  final List<ProviderPhoto> photos;
+
+  /// Google's own figures. Its rules forbid mixing them with DocMe's reviews, so
+  /// show them apart and say that they are from Google.
+  final double? googleRating;
+  final int googleReviewCount;
 
 /// "Dr. Amara Osei" -> "AO".
   ///
@@ -242,6 +279,14 @@ class Provider {
     distanceKm: readNumOrNull(row, 'distance_km')?.toDouble(),
     fromPrice: readNumOrNull(row, 'from_price'),
     currency: row['currency'] as String?,
+    phone: row['phone'] as String?,
+    address: row['address'] as String?,
+    photos: [
+      for (final photo in row['photos'] as List? ?? const [])
+        ProviderPhoto.fromRow(photo as Map<String, dynamic>),
+    ],
+    googleRating: readNumOrNull(row, 'google_rating')?.toDouble(),
+    googleReviewCount: readNumOrNull(row, 'google_review_count')?.toInt() ?? 0,
   );
 
   /// See [initialsOf]. An instance getter purely so a widget can read

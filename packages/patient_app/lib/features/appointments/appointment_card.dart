@@ -3,10 +3,11 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 
-import '../../app/formats.dart';
+import '../../data/app_settings.dart';
 import 'visit_mode_icon.dart';
 
-/// When, with whom, and how an appointment takes place.
+/// When, with whom, and how an appointment takes place, and what the clinic did
+/// with it.
 class AppointmentCard extends StatelessWidget {
   const AppointmentCard({
     super.key,
@@ -23,7 +24,13 @@ class AppointmentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = DocMeTokens.of(context);
     final start = appointment.startsAt!.toLocal();
-    final confirmed = appointment.status == AppointmentStatus.confirmed;
+    final note = appointment.clinicNote;
+    final cancelled = appointment.status == AppointmentStatus.cancelled;
+    // On a visit that still stands, the clinic only writes when it moves it.
+    final moved =
+        !cancelled &&
+        (note.isNotEmpty ||
+            SettingsScope.of(context).movedVisits.contains(appointment.id));
 
     final details = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -103,13 +110,30 @@ class AppointmentCard extends StatelessWidget {
                     ),
                   ),
                   StatusBadge(
-                    appointment.status.label,
-                    accent: confirmed
-                        ? DocMeAccent.primary
-                        : DocMeAccent.medication,
+                    cancelled
+                        ? 'Cancelled by the clinic'
+                        : appointment.status.label,
+                    accent: switch (appointment.status) {
+                      AppointmentStatus.confirmed => DocMeAccent.primary,
+                      AppointmentStatus.cancelled => DocMeAccent.emergency,
+                      _ => DocMeAccent.medication,
+                    },
                   ),
+                  if (moved)
+                    const StatusBadge(
+                      'Moved by the clinic',
+                      accent: DocMeAccent.info,
+                    ),
                 ],
               ),
+              if (note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'From the clinic: $note',
+                    style: TextStyle(fontSize: 15, color: tokens.ink),
+                  ),
+                ),
             ],
           ),
         ),

@@ -18,9 +18,6 @@ typedef CalendarEntry = ({
   String place,
   DateTime start,
   DateTime end,
-
-  /// How long before the start to remind the user.
-  List<Duration> reminders,
 });
 
 /// A calendar of DocMe's own among those on the phone. The user's other
@@ -39,6 +36,13 @@ abstract interface class PhoneCalendar {
   /// Returns the id of the new entry.
   Future<String> add(CalendarEntry entry);
 
+  /// Changes the time only. Does nothing when the user has deleted it.
+  Future<void> move(String id, DateTime start, DateTime end);
+
+  /// Takes out the reminders a day and an hour before, which DocMe used to add.
+  /// It reminds the user itself now. Any other reminder is the user's own.
+  Future<void> removeReminders(String id);
+
   /// Does nothing when the user has already deleted it.
   Future<void> remove(String id);
 
@@ -49,28 +53,23 @@ abstract interface class PhoneCalendar {
 
 /// What others who can see the calendar may read: the doctor and the place,
 /// never the specialty or the problem.
-CalendarEntry calendarEntry(Appointment visit, DateTime now) {
-  final start = visit.startsAt!;
-  return (
-    title: 'Appointment with ${visit.providerName}',
-    place: switch (visit.visitMode) {
-      VisitMode.inPerson => visit.clinic ?? '',
-      VisitMode.video => 'Video call',
-      VisitMode.homeVisit => visit.address ?? '',
-    },
-    start: start,
-    end: visit.endsAt!,
-    reminders: [
-      for (final before in const [Duration(days: 1), Duration(hours: 1)])
-        if (start.subtract(before).isAfter(now)) before,
-    ],
-  );
-}
+CalendarEntry calendarEntry(Appointment visit) => (
+  title: 'Appointment with ${visit.providerName}',
+  place: switch (visit.visitMode) {
+    VisitMode.inPerson => visit.clinic ?? '',
+    VisitMode.video => 'Video call',
+    VisitMode.homeVisit => visit.address ?? '',
+  },
+  start: visit.startsAt!,
+  end: visit.endsAt!,
+);
 
-/// Adds the visits the clinic has confirmed and takes out those that were
-/// cancelled. [visits] has to be every visit that is still to come.
+/// Adds the visits the clinic has confirmed, moves those it moved and takes out
+/// those that were cancelled. [visits] has to be every visit that is still to
+/// come.
 ///
-/// Each is added once, so what the user changes or deletes stays that way.
+/// Each is added once, so what the user changes or deletes stays that way,
+/// except for the time of a visit the clinic moves.
 Future<void> syncCalendar(
   PhoneCalendar calendar,
   AppSettings settings,
@@ -85,10 +84,19 @@ Future<void> syncCalendar(
           visit.startsAt!.isAfter(now))
         visit.id: visit,
   };
-  if (wanted.isEmpty && added.isEmpty) return;
+  if (added.isEmpty) {
+    settings.calendarIsQuiet = true;
+    if (wanted.isEmpty) return;
+  }
   if (await calendar.access() != CalendarAccess.on) return;
   // Nothing of what was added before is in a new one.
   if (await calendar.prepare()) added = {};
+  if (!settings.calendarIsQuiet) {
+    for (final entry in added.values) {
+      await calendar.removeReminders(entry.id);
+    }
+    settings.calendarIsQuiet = true;
+  }
 
   for (final MapEntry(key: visitId, value: entry) in added.entries.toList()) {
     if (wanted.containsKey(visitId)) continue;
@@ -98,11 +106,19 @@ Future<void> syncCalendar(
   }
   await settings.writeCalendarEntries(added);
   for (final visit in wanted.values) {
-    if (added.containsKey(visit.id)) continue;
-    final id = await calendar.add(calendarEntry(visit, now));
+    final start = visit.startsAt!;
+    final entry = added[visit.id];
+    if (entry != null && entry.start.isAtSameMomentAs(start)) continue;
+    final String id;
+    if (entry == null) {
+      id = await calendar.add(calendarEntry(visit));
+    } else {
+      id = entry.id;
+      await calendar.move(id, start, visit.endsAt!);
+    }
     // Turned off, or signed out, in the meantime.
     if (settings.calendarOn != true) return;
-    added[visit.id] = (id: id, start: visit.startsAt!);
+    added[visit.id] = (id: id, start: start);
     // After each, so that a failure further on does not add this one twice.
     await settings.writeCalendarEntries(added);
   }

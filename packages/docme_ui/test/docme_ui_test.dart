@@ -126,4 +126,43 @@ void main() {
       expect(find.text('124/79'), findsOneWidget);
     });
   });
+
+  group('NavRail', () {
+    testWidgets('says how much waits at a place, and where a tap leads', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final opened = <int>[];
+      Widget rail(Map<int, int> badges) => _host(
+        NavRail(
+          places: const [
+            (
+              label: 'Visits',
+              icon: CupertinoIcons.calendar,
+              activeIcon: CupertinoIcons.calendar,
+            ),
+            (
+              label: 'Profile',
+              icon: CupertinoIcons.person,
+              activeIcon: CupertinoIcons.person_fill,
+            ),
+          ],
+          selected: 0,
+          onSelected: opened.add,
+          badges: badges,
+        ),
+      );
+      await tester.pumpWidget(rail({0: 2, 1: 0}));
+      expect(find.bySemanticsLabel(RegExp('2 waiting')), findsOneWidget);
+      expect(find.text('0'), findsNothing);
+      await tester.tap(find.text('Profile'));
+      expect(opened, [1]);
+
+      await tester.pumpWidget(rail({0: 120}));
+      expect(find.text('99+'), findsOneWidget);
+      await tester.pumpWidget(rail(const {}));
+      expect(find.bySemanticsLabel(RegExp('waiting')), findsNothing);
+      semantics.dispose();
+    });
+  });
 }

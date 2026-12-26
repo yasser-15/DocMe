@@ -2,7 +2,6 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
 import '../data/photo_reader.dart';
-import 'not_available.dart';
 
 /// Asks for a photo, then shows it so that the user can compare it with what
 /// was read.

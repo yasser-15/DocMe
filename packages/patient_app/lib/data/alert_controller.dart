@@ -8,8 +8,8 @@ import 'medicine_controller.dart';
 import 'order_controller.dart';
 import 'phone_calendar.dart';
 
-/// Keeps the phone's notifications in step with the user's medicines and orders,
-/// and its calendar with the confirmed visits.
+/// Keeps the phone's notifications in step with the user's medicines, orders and
+/// visits, and its calendar with the confirmed visits.
 class AlertController {
   AlertController(
     this._alerts,
@@ -24,7 +24,7 @@ class AlertController {
     _medicines.addListener(_update);
     _orders.addListener(_update);
     _appointments.addListener(_update);
-    _settings.addListener(_update);
+    _settings.addListener(_onSettings);
   }
 
   final Alerts _alerts;
@@ -42,7 +42,9 @@ class AlertController {
 
   /// What the phone was last told, so that it is only told about changes.
   List<Reminder>? _reminders;
+  List<VisitReminder>? _visitReminders;
   List<MedicineOrder>? _announced;
+  List<Appointment>? _followed;
   bool? _watching;
 
   Future<void> _queue = Future.value();
@@ -52,7 +54,17 @@ class AlertController {
   /// changed while the app was away.
   void refresh() {
     _reminders = null;
+    _visitReminders = null;
+    _followed = null;
     _watching = null;
+    _settings.deviceUses24Hour =
+        PlatformDispatcher.instance.alwaysUse24HourFormat;
+    _update();
+  }
+
+  void _onSettings() {
+    // The times in the reminders may have to look different.
+    _followed = null;
     _update();
   }
 
@@ -73,7 +85,7 @@ class AlertController {
     // other.
     if (_disposed || !_appointments.isLoaded) return;
     await offerCalendar();
-    if (_disposed) return;
+    if (_disposed || !await _isNewest() || _disposed) return;
     await syncCalendar(
       _calendar,
       _settings,
@@ -82,12 +94,49 @@ class AlertController {
     );
   }
 
+  Future<bool> _isNewest() =>
+      isNewest(_settings, asked: _appointments.asked, now: _appointments.now);
+
+  Future<void> _followVisits() async {
+    final visits = _appointments.visits;
+    if (visits == null || identical(visits, _followed)) return;
+    _followed = visits;
+    final now = _appointments.now;
+    if (!await _isNewest() || _disposed) return;
+    await announceVisits(
+      _alerts,
+      _settings,
+      visits,
+      asked: _appointments.asked,
+      now: now,
+    );
+    if (_disposed) return;
+    final reminders = visitRemindersFor(
+      visits,
+      now,
+      use24Hour: _settings.use24Hour,
+    );
+    if (!listEquals(reminders, _visitReminders)) {
+      _visitReminders = reminders;
+      await _alerts.remindVisits(reminders);
+    }
+  }
+
   /// Null while it is not known yet.
-  bool? get _shouldWatch {
-    final waitsForClinic =
-        _settings.calendarOn == true && _appointments.upcoming.isNotEmpty;
-    if (_orders.hasOpen || waitsForClinic) return true;
+  Future<bool?> _shouldWatch() async {
+    if (_orders.hasOpen) return true;
+    if (_appointments.upcoming.isNotEmpty &&
+        (_settings.calendarOn == true || (await _alerts.access()).isAllowed)) {
+      return true;
+    }
     return _orders.isLoaded && _appointments.isLoaded ? false : null;
+  }
+
+  Future<void> _syncWatch() async {
+    final watch = await _shouldWatch();
+    if (_disposed || watch == null || watch == _watching) return;
+    _watching = watch;
+    await _alerts.watch(watch);
   }
 
   Future<void> _syncAlerts() async {
@@ -97,20 +146,26 @@ class AlertController {
       await announceOrders(_alerts, _settings, orders);
     }
     if (_disposed) return;
-    final watch = _shouldWatch;
-    if (watch != null && watch != _watching) {
-      _watching = watch;
-      await _alerts.watch(watch);
-    }
-    if (_disposed || !_medicines.isLoaded) return;
-    final reminders = remindersFor(_medicines);
-    if (!listEquals(reminders, _reminders)) {
-      _reminders = reminders;
-      await _alerts.remind(reminders);
-    }
+    await _followVisits();
     if (_disposed) return;
-    if (reminders.isNotEmpty || _orders.hasOpen) {
-      await _ask(hasReminders: reminders.isNotEmpty);
+    await _syncWatch();
+    if (_disposed) return;
+    if (_medicines.isLoaded) {
+      final reminders = remindersFor(_medicines);
+      if (!listEquals(reminders, _reminders)) {
+        _reminders = reminders;
+        await _alerts.remind(reminders);
+      }
+      if (_disposed) return;
+    }
+    final hasReminders =
+        (_reminders?.isNotEmpty ?? false) ||
+        (_visitReminders?.isNotEmpty ?? false);
+    if (hasReminders || _orders.hasOpen || _appointments.upcoming.isNotEmpty) {
+      await _ask(hasReminders: hasReminders);
+      if (_disposed) return;
+      // Notifications may be allowed only now.
+      await _syncWatch();
     }
   }
 
@@ -131,7 +186,7 @@ class AlertController {
     _medicines.removeListener(_update);
     _orders.removeListener(_update);
     _appointments.removeListener(_update);
-    _settings.removeListener(_update);
+    _settings.removeListener(_onSettings);
   }
 }
 
@@ -153,6 +208,63 @@ Future<void> announceOrders(
     if (known == null || known == order.status.name) continue;
     if (orderNews(order) case (:final title, :final body)) {
       await alerts.showOrder(id: alertId(order.id), title: title, body: body);
+    }
+  }
+}
+
+/// Whether nothing asked of the server after [asked] was handled yet. The app
+/// and the background check each have a list of the visits, and an older one must
+/// not undo what a newer one did.
+Future<bool> isNewest(
+  AppSettings settings, {
+  required DateTime asked,
+  required DateTime now,
+}) async {
+  final (asked: handled, visits: _) = await settings.readVisits();
+  // One in the future is from before the user set the clock back.
+  return handled == null || handled.isAfter(now) || !handled.isAfter(asked);
+}
+
+/// Shows a notification for each visit the clinic confirmed, moved or cancelled
+/// since the last call, whether that was made by the app or in the background.
+/// [visits] has the cancelled ones too.
+Future<void> announceVisits(
+  Alerts alerts,
+  AppSettings settings,
+  List<Appointment> visits, {
+  required DateTime asked,
+  required DateTime now,
+}) async {
+  final (asked: _, visits: before) = await settings.readVisits();
+  // Saved first: missing one is better than repeating it every 15 minutes.
+  await settings.writeVisits({
+    for (final visit in upcomingVisits(visits, now))
+      visit.id: (
+        status: visit.status,
+        start: visit.startsAt!,
+        moved: switch (before[visit.id]) {
+          null => false,
+          final known =>
+            known.moved || !known.start.isAtSameMomentAs(visit.startsAt!),
+        },
+      ),
+  }, asked: asked);
+  for (final visit in visits) {
+    final known = before[visit.id];
+    // A visit seen for the first time is not news, nor is one that is over.
+    if (known == null || !visit.endsAt!.isAfter(now)) continue;
+    if (visitNews(
+          visit,
+          status: known.status,
+          start: known.start,
+          use24Hour: settings.use24Hour,
+        )
+        case (:final title, :final body)) {
+      await alerts.showVisit(
+        id: alertId('visit ${visit.id}'),
+        title: title,
+        body: body,
+      );
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:device_calendar_plus/device_calendar_plus.dart';
 import 'package:device_calendar_plus_android/device_calendar_plus_android.dart'; // ignore: depend_on_referenced_packages
 import 'package:docme_core/docme_core.dart';
 import 'package:flutter/cupertino.dart';
@@ -36,9 +37,14 @@ void main() {
   Appointment visit([Map<String, Object?> changes = const {}]) =>
       Appointment.fromRow({...FakeServer().appointments.single, ...changes});
 
+  final later = {
+    'starts_at': DateTime(2026, 9, 17, 14).toUtc().toIso8601String(),
+    'ends_at': DateTime(2026, 9, 17, 14, 30).toUtc().toIso8601String(),
+  };
+
   group('an entry', () {
     test('has the doctor, the place and the time', () {
-      final entry = calendarEntry(visit(), now);
+      final entry = calendarEntry(visit());
       expect(entry.title, 'Appointment with Dr. Amara Osei');
       expect(entry.place, visit().clinic);
       expect(entry.start.toLocal(), DateTime(2026, 9, 16, 9));
@@ -52,7 +58,7 @@ void main() {
           'visit_mode': mode.toDb,
           'address': '5 Acacia Ave',
         });
-        final entry = calendarEntry(booked, now);
+        final entry = calendarEntry(booked);
         expect(entry.place, switch (mode) {
           VisitMode.inPerson => booked.clinic,
           VisitMode.video => 'Video call',
@@ -66,15 +72,6 @@ void main() {
           expect('${entry.title} ${entry.place}', isNot(contains(secret)));
         }
       }
-    });
-
-    test('reminds a day and an hour before, when that is still to come', () {
-      List<Duration> at(DateTime now) => calendarEntry(visit(), now).reminders;
-      const day = Duration(days: 1);
-      const hour = Duration(hours: 1);
-      expect(at(DateTime(2026, 9, 15, 8)), [day, hour]);
-      expect(at(DateTime(2026, 9, 15, 10)), [hour]);
-      expect(at(DateTime(2026, 9, 16, 8, 30)), isEmpty);
     });
   });
 
@@ -124,8 +121,77 @@ void main() {
       calendar.entries!.clear();
       await sync([visit()]);
       expect(calendar.entries, isEmpty);
+      // Nor when the clinic moves it.
+      await sync([visit(later)]);
+      await sync([visit(later)]);
+      expect(calendar.entries, isEmpty);
       await sync([]);
       expect(await settings.readCalendarEntries(), isEmpty);
+    });
+
+    test(
+      'moves a visit the clinic moved, and keeps the user’s edits',
+      () async {
+        await sync([
+          visit(),
+          visit({'id': 'b'}),
+        ]);
+        // Typed over by the user, with a time of their own.
+        final other = calendar.entries!['e2'];
+        calendar.entries!['e1'] = (
+          title: 'Heart check',
+          place: 'Door 4',
+          start: DateTime(2026, 9, 16, 8),
+          end: DateTime(2026, 9, 16, 11),
+        );
+        await sync([
+          visit(),
+          visit({'id': 'b'}),
+        ]);
+        expect(calendar.entries!['e1']!.start, DateTime(2026, 9, 16, 8));
+
+        await sync([
+          visit(later),
+          visit({'id': 'b'}),
+        ]);
+        final entry = calendar.entries!['e1']!;
+        expect((entry.title, entry.place), ('Heart check', 'Door 4'));
+        expect(entry.start.toLocal(), DateTime(2026, 9, 17, 14));
+        expect(entry.end.toLocal(), DateTime(2026, 9, 17, 14, 30));
+        expect(calendar.entries!['e2'], other);
+        expect(calendar.entries, hasLength(2));
+
+        // Cancelled after that.
+        await sync([
+          visit({'id': 'b'}),
+        ]);
+        expect(calendar.entries!.keys, ['e2']);
+      },
+    );
+
+    test('takes the old reminders out of earlier entries once', () async {
+      // As the version before left it.
+      final start = visit().startsAt!.millisecondsSinceEpoch;
+      final id = visit().id;
+      settings = await settingsWith({
+        ..._on,
+        'docme.calendar_entries': ['$id $start e7'],
+      });
+      calendar.entries = {'e7': calendarEntry(visit())};
+      calendar.granted = CalendarAccess.off;
+      await sync([visit()]);
+      expect(calendar.quieted, isEmpty);
+      calendar.granted = CalendarAccess.on;
+      await sync([visit()]);
+      await sync([visit()]);
+      expect(calendar.quieted, ['e7']);
+      expect(calendar.entries, hasLength(1));
+    });
+
+    test('leaves the reminders the user adds to a new entry', () async {
+      await sync([visit()]);
+      await sync([visit()]);
+      expect(calendar.quieted, isEmpty);
     });
 
     test('adds nothing when it is off or not allowed', () async {
@@ -181,12 +247,20 @@ void main() {
       expect(calendar.entries, isNull);
       expect(alerts.watching, isTrue);
 
-      server.appointments.single['status'] = 'confirmed';
+      server.clinicConfirms();
       await check(settings);
       expect(calendar.entries, hasLength(1));
       expect(alerts.watching, isTrue);
 
-      server.appointments.clear();
+      server.clinicMoves(DateTime(2026, 9, 17, 14));
+      await check(settings);
+      expect(
+        calendar.entries!.values.single.start.toLocal(),
+        DateTime(2026, 9, 17, 14),
+      );
+      expect(alerts.watching, isTrue);
+
+      server.clinicCancels();
       await check(settings);
       expect(calendar.entries, isEmpty);
       expect(alerts.watching, isFalse);
@@ -201,7 +275,9 @@ void main() {
       expect(alerts.watching, isTrue);
     });
 
-    test('does not ask about visits while the calendar is off', () async {
+    test('does not ask about visits while the calendar and notifications are '
+        'off', () async {
+      alerts.granted = AlertAccess.off;
       await check(await settingsWith({'docme.calendar_on': false}));
       expect(
         server.requests.map((r) => r.url.path),
@@ -215,7 +291,10 @@ void main() {
     testWidgets('asks once, then adds the visit', (tester) async {
       final settings = await settingsWith();
       final calendar = FakeCalendar();
-      final alerts = FakeAlerts();
+      final alerts = FakeAlerts(
+        granted: AlertAccess.off,
+        onRequest: AlertAccess.off,
+      );
       final shell = shellFor(FakeServer(), alerts: alerts, calendar: calendar);
       await pumpScreen(tester, shell, settings: settings);
       expect(find.text(_question), findsOneWidget);
@@ -324,7 +403,7 @@ void main() {
         settings: settings,
       );
       await tap(tester);
-      expect(find.textContaining('On, with reminders'), findsOneWidget);
+      expect(find.text('On. The reminders come from DocMe'), findsOneWidget);
       expect(settings.calendarOn, isTrue);
 
       await calendar.prepare();
@@ -350,7 +429,7 @@ void main() {
       calendar.granted = CalendarAccess.on;
       _comeBack(tester);
       await tester.pumpAndSettle();
-      expect(find.textContaining('On, with reminders'), findsOneWidget);
+      expect(find.text('On. The reminders come from DocMe'), findsOneWidget);
     });
 
     testWidgets('says so on a device without a calendar', (tester) async {
@@ -369,6 +448,9 @@ void main() {
     late List<Map<String, Object?>> calendars;
     late List<(String, Map<Object?, Object?>)> calls;
     late String access;
+
+    /// Minutes before the start, of the entry that is there.
+    late List<int>? reminders;
     late DevicePhoneCalendar calendar;
 
     Map<String, Object?> row(String id, String name, String account) => {
@@ -383,6 +465,7 @@ void main() {
       calendars = [row('1', 'DocMe', 'me@example.com')];
       calls = [];
       access = 'granted';
+      reminders = null;
       DeviceCalendarPlusAndroid.registerWith();
       calendar = DevicePhoneCalendar();
       final messenger =
@@ -394,6 +477,21 @@ void main() {
             return access;
           case 'listCalendars':
             return calendars;
+          case 'getEvent':
+            return arguments['eventId'] == '77'
+                ? {
+                    'eventId': '77',
+                    'instanceId': '77',
+                    'calendarId': '11',
+                    'title': 'Heart check',
+                    'startDate': 0,
+                    'endDate': 0,
+                    'isAllDay': false,
+                    'availability': 'busy',
+                    'status': 'none',
+                    'reminders': reminders,
+                  }
+                : null;
         }
         calls.add((call.method, arguments));
         switch (call.method) {
@@ -407,6 +505,8 @@ void main() {
             return '77';
           case 'deleteEvent':
             throw PlatformException(code: 'NOT_FOUND');
+          case 'updateEvent' when arguments['eventId'] != '77':
+            throw PlatformException(code: '${arguments['eventId']}');
         }
         return null;
       });
@@ -418,7 +518,7 @@ void main() {
     test('adds to a calendar of its own', () async {
       expect(await calendar.prepare(), isTrue);
       expect(await calendar.prepare(), isFalse);
-      expect(await calendar.add(calendarEntry(visit(), now)), '77');
+      expect(await calendar.add(calendarEntry(visit())), '77');
       final (_, event) = calls.last;
       expect(event['calendarId'], ids().last);
       expect(event['title'], 'Appointment with Dr. Amara Osei');
@@ -426,16 +526,13 @@ void main() {
         event['startDate'],
         DateTime(2026, 9, 16, 9).millisecondsSinceEpoch,
       );
-      expect(
-        event['reminders'],
-        calendarEntry(visit(), now).reminders.map((r) => r.inMinutes),
-      );
+      expect(event['reminders'], isNull);
       expect(event['description'], isNull);
     });
 
     test('never adds to another calendar', () async {
       await expectLater(
-        calendar.add(calendarEntry(visit(), now)),
+        calendar.add(calendarEntry(visit())),
         throwsA(anything),
       );
       expect(calls, isEmpty);
@@ -453,6 +550,73 @@ void main() {
     test('an entry the user deleted is fine', () async {
       await calendar.remove('77');
       expect(calls.single.$1, 'deleteEvent');
+    });
+
+    test('moves an entry and changes nothing else', () async {
+      final start = DateTime(2026, 9, 17, 14);
+      final end = DateTime(2026, 9, 17, 14, 30);
+      await calendar.move('77', start, end);
+      final (method, change) = calls.single;
+      expect(method, 'updateEvent');
+      expect({...change}..removeWhere((_, value) => value == null), {
+        'eventId': '77',
+        'startDate': start.millisecondsSinceEpoch,
+        'endDate': end.millisecondsSinceEpoch,
+        'isAllDay': false,
+        'clearedFields': <String>[],
+      });
+    });
+
+    test('leaves one the user deleted or made to repeat', () async {
+      final at = DateTime(2026, 9, 17, 14);
+      await calendar.move('NOT_FOUND', at, at);
+      await calendar.move('INVALID_ARGUMENTS', at, at);
+      await calendar.removeReminders('NOT_FOUND');
+      await expectLater(
+        calendar.move('OPERATION_FAILED', at, at),
+        throwsA(isA<DeviceCalendarException>()),
+      );
+    });
+
+    test('takes out its own old reminders, not those of the user', () async {
+      for (final (before, change) in [
+        (
+          [1440, 60],
+          {
+            'clearedFields': ['reminders'],
+          },
+        ),
+        (
+          [60],
+          {
+            'clearedFields': ['reminders'],
+          },
+        ),
+        (
+          [1440, 30, 60],
+          {
+            'reminders': [30],
+            'clearedFields': <String>[],
+          },
+        ),
+      ]) {
+        calls.clear();
+        reminders = before;
+        await calendar.removeReminders('77');
+        expect({...calls.single.$2}..removeWhere((_, value) => value == null), {
+          'eventId': '77',
+          ...change,
+        });
+      }
+      calls.clear();
+      for (final before in [
+        null,
+        [30],
+      ]) {
+        reminders = before;
+        await calendar.removeReminders('77');
+      }
+      expect(calls, isEmpty);
     });
 
     test('clears its own calendar only', () async {

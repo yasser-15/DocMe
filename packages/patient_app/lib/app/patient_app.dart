@@ -39,7 +39,8 @@ class _PatientAppState extends State<PatientApp> {
       widget.settings
         ..homeAddress = ''
         ..healthConnected = false
-        ..writeOrderStatuses(const {});
+        ..writeOrderStatuses(const {})
+        ..writeVisits(const {}, asked: null);
       widget.backend.alerts.clear();
       leaveCalendar(widget.backend.calendar, widget.settings, on: null);
     });

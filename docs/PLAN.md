@@ -393,7 +393,13 @@ immediately or at the wrong wall-clock time. Android additionally needs
 | D14 | Dose reminders are planned on the phone; order news comes from a background check, at most every 15 minutes | Works offline and needs no Firebase or Apple push account. A real push would make order news instant. |
 | D15 | A medical file per patient, tied to the number on their identity card and read from it on the phone | One file that can later be linked to the state. Until the state confirms identities, the number is only a label: it gives nobody access, and the card photos never leave the phone. Before launch in Morocco this needs prior authorisation from the CNDP (law 09-08). |
 | D16 | The patient says what a visit is for (required) or an order is for (optional); the clinic and the pharmacy see that and nothing from the medical file | The doctor can prepare, and the patient decides what is shared. DocMe passes it on and suggests no diagnosis. |
-| D17 | Confirmed visits go into a DocMe calendar on the phone, with reminders a day and an hour before; the entry has the doctor and the place only | Asked once, can be turned off. A calendar may be shared or shown on a lock screen, so it says nothing about the problem or the specialty. |
+| D17 | Confirmed visits go into a DocMe calendar on the phone, with reminders a day and an hour before; the entry has the doctor and the place only | Asked once, can be turned off. A calendar may be shared or shown on a lock screen, so it says nothing about the problem or the specialty. Its reminders: replaced by D21. |
+| D18 | The doctors' app is a web app that can be installed on a desktop, not a Windows and macOS build (replaces the platform in D3 and M7) | One build for every computer, no store and no installer. It signs in with a token like the patient app. |
+| D19 | Doctors sign up themselves; patients find them once Google Business shows more than 5 reviews | New doctors need no work from DocMe. The number of reviews does not prove that someone is a doctor: that is the verified badge, which DocMe gives by hand. |
+| D20 | Calendars sync both ways through Google and Microsoft sign-in, and through iCal links that need no registration | Busy times close the patient's slots, confirmed visits appear in the doctor's calendar. Only the times of the doctor's own events are kept. |
+| D21 | DocMe reminds of a visit itself, a day and an hour before; the calendar entry has no reminder | Calendar apps do not show reminders reliably (seen with Google Calendar on Android). |
+| D22 | A booking for the office or a video call shares the patient's phone number | The secretary calls to confirm, or to agree on another time. |
+| D23 | Google's reviews and rating stay apart from DocMe's, and hidden from patients until Google agrees in writing | Its API terms forbid mixing them, and do not clearly allow showing them. See `connect-google-microsoft.md`. |
 
 ---
 

@@ -5,11 +5,9 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 
-import '../../app/formats.dart';
-import '../../app/result_builder.dart';
-import '../../app/select_chip.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
+import '../../data/phone_number.dart';
 import '../appointments/visit_mode_icon.dart';
 import '../settings/home_address.dart';
 
@@ -22,6 +20,7 @@ class BookingSection extends StatelessWidget {
     required this.service,
     required this.attempt,
     required this.start,
+    required this.phone,
     required this.onService,
     required this.onStart,
   });
@@ -33,6 +32,7 @@ class BookingSection extends StatelessWidget {
   /// Loads the open times again when it changes.
   final int attempt;
   final DateTime? start;
+  final TextEditingController phone;
   final ValueChanged<ServiceOffering> onService;
 
   /// Called with null when the chosen time no longer applies.
@@ -65,7 +65,26 @@ class BookingSection extends StatelessWidget {
                 onTap: () => editHomeAddress(context),
               ),
             ],
+          )
+        else ...[
+          DocMeTextField(
+            controller: phone,
+            label: 'Your phone number',
+            autofill: AutofillHints.telephoneNumber,
+            keyboard: TextInputType.phone,
+            maxLength: maxPhoneLength,
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(
+              'Shared with the clinic, which calls you to confirm.',
+              style: TextStyle(
+                fontSize: 14,
+                color: DocMeTokens.of(context).inkMuted,
+              ),
+            ),
+          ),
+        ],
         const SectionHeader('Day'),
         ResultBuilder(
           key: ValueKey((service.id, attempt)),

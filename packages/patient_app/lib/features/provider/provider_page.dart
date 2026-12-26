@@ -2,18 +2,16 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/detail_page.dart';
-import '../../app/formats.dart';
-import '../../app/not_available.dart';
-import '../../app/result_builder.dart';
+import '../../app/links.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
-import '../../data/location.dart';
+import '../../data/phone_number.dart';
 import '../appointments/calendar_offer.dart';
 import '../settings/home_address.dart';
 import 'booking_section.dart';
 import 'problem_section.dart';
 import 'provider_facts.dart';
+import 'provider_photo.dart';
 
 /// Who the provider is, what patients say, and when they can be seen.
 class ProviderPage extends StatefulWidget {
@@ -36,8 +34,36 @@ class _ProviderPageState extends State<ProviderPage> {
   DateTime? _start;
   bool _sending = false;
 
+  /// For the clinic to call, unless it comes to the patient's home.
+  final _phone = TextEditingController();
+
   /// Counts reloads of the open times.
   int _attempt = 0;
+
+  bool get _needsPhone => _service.visitMode != VisitMode.homeVisit;
+
+  @override
+  void initState() {
+    super.initState();
+    _fillPhone();
+    // For the button at the bottom.
+    _phone.addListener(() => setState(() {}));
+    // It may not have loaded yet.
+    widget.account.profile.addListener(_fillPhone);
+  }
+
+  @override
+  void dispose() {
+    widget.account.profile.removeListener(_fillPhone);
+    _phone.dispose();
+    super.dispose();
+  }
+
+  void _fillPhone() {
+    if (_phone.text.isEmpty) {
+      _phone.text = widget.account.profile.value?.phone ?? '';
+    }
+  }
 
   /// The next thing to answer.
   void _showBooking() => Scrollable.ensureVisible(
@@ -51,6 +77,7 @@ class _ProviderPageState extends State<ProviderPage> {
   Future<void> _request(DateTime start) async {
     final service = _service;
     final clinic = widget.listing.provider.clinic;
+    final phone = _needsPhone ? _phone.text.trim() : null;
     setState(() => _sending = true);
     final result = await widget.account.appointments.request(
       service,
@@ -59,12 +86,16 @@ class _ProviderPageState extends State<ProviderPage> {
       address: service.visitMode == VisitMode.homeVisit
           ? SettingsScope.of(context).homeAddress
           : null,
+      phone: phone,
     );
     if (!mounted) return;
     setState(() => _sending = false);
 
     switch (result) {
       case Ok():
+        // The server keeps it for the next time.
+        final profile = widget.account.profile;
+        profile.value = profile.value?.copyWith(phone: phone);
         await showNotAvailable(
           context,
           title: 'Request sent',
@@ -98,10 +129,12 @@ class _ProviderPageState extends State<ProviderPage> {
   Widget build(BuildContext context) {
     final listing = widget.listing;
     final about = [
-      _Header(
-        provider: listing.provider,
-        location: widget.account.location.value,
-      ),
+      _Header(provider: listing.provider, account: widget.account),
+      if (listing.provider.photos.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        ProviderGallery(provider: listing.provider, account: widget.account),
+      ],
+      ..._contact(listing.provider),
       const SectionHeader('Testimonials'),
       ResultBuilder(
         load: () => widget.account.reviews(listing.provider),
@@ -135,6 +168,7 @@ class _ProviderPageState extends State<ProviderPage> {
         service: _service,
         attempt: _attempt,
         start: _start,
+        phone: _phone,
         onService: (service) => setState(() {
           _service = service;
           _start = null;
@@ -175,6 +209,33 @@ class _ProviderPageState extends State<ProviderPage> {
     );
   }
 
+  List<Widget> _contact(Provider provider) {
+    final Provider(:address, :phone) = provider;
+    final tiles = [
+      if (address != null && address.isNotEmpty)
+        ContentTile(
+          icon: CupertinoIcons.location_solid,
+          accent: DocMeAccent.info,
+          title: 'Address',
+          subtitle: address,
+        ),
+      if (phone != null && phone.isNotEmpty)
+        ContentTile(
+          icon: CupertinoIcons.phone_fill,
+          accent: DocMeAccent.primary,
+          title: 'Call the clinic',
+          subtitle: phone,
+          onTap: () => openLink(context, phoneLink(phone)),
+        ),
+    ];
+    return [
+      if (tiles.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        ContentGroup(children: tiles),
+      ],
+    ];
+  }
+
   Widget _actionBar(BuildContext context, {required bool twoColumns}) {
     final tokens = DocMeTokens.of(context);
     final service = _service;
@@ -183,6 +244,7 @@ class _ProviderPageState extends State<ProviderPage> {
     final needsAddress =
         service.visitMode == VisitMode.homeVisit &&
         SettingsScope.of(context).homeAddress.isEmpty;
+    final phone = _phone.text.trim();
 
     final summary = Text(
       start == null
@@ -207,6 +269,13 @@ class _ProviderPageState extends State<ProviderPage> {
         ? DocMeButton(
             label: 'Add your address',
             onTap: () => editHomeAddress(context),
+          )
+        : _needsPhone && !isPhoneNumber(phone)
+        ? DocMeButton(
+            label: phone.isEmpty
+                ? 'Add your phone number'
+                : 'Check your phone number',
+            onTap: _showBooking,
           )
         : DocMeButton(
             label: _sending ? 'Sending…' : 'Request appointment',
@@ -233,10 +302,10 @@ class _ProviderPageState extends State<ProviderPage> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.provider, required this.location});
+  const _Header({required this.provider, required this.account});
 
   final Provider provider;
-  final LatLng? location;
+  final Account account;
 
   @override
   Widget build(BuildContext context) {
@@ -249,11 +318,7 @@ class _Header extends StatelessWidget {
           Row(
             spacing: 16,
             children: [
-              InitialsAvatar(
-                initials: provider.initials,
-                accent: accentFor(provider),
-                size: 64,
-              ),
+              ProviderAvatar(provider: provider, account: account, size: 64),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,8 +349,8 @@ class _Header extends StatelessWidget {
             spacing: 16,
             runSpacing: 8,
             children: [
-              ratingFact(provider),
-              ?distanceFact(context, provider, location),
+              ...ratingFacts(provider),
+              ?distanceFact(context, provider, account.location.value),
               if (provider.isVerified)
                 const Fact(CupertinoIcons.checkmark_seal_fill, 'Verified'),
               if (provider.yearsExperience > 0)
@@ -315,6 +380,9 @@ class _Testimonial extends StatelessWidget {
   const _Testimonial({required this.review});
 
   final Rating review;
+
+  String get _googleAuthor =>
+      review.authorName.isEmpty ? 'Google' : '${review.authorName} on Google';
 
   @override
   Widget build(BuildContext context) {
@@ -348,7 +416,8 @@ class _Testimonial extends StatelessWidget {
               style: TextStyle(fontSize: 15, height: 1.4, color: tokens.ink),
             ),
             Text(
-              'Patient, ${formatMonth(review.createdAt)}',
+              '${review.isFromGoogle ? _googleAuthor : 'Patient'}, '
+              '${formatMonth(review.createdAt)}',
               style: TextStyle(fontSize: 13.5, color: tokens.inkMuted),
             ),
           ],

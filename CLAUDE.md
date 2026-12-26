@@ -1,6 +1,6 @@
 # DocMe — AI Agent Guide
 
-Personal health platform. Flutter app + Django server. `docs/PLAN.md` holds the
+Personal health platform. Two Flutter apps + Django server. `docs/PLAN.md` holds the
 product plan and decisions log; its Supabase and Docker sections are superseded (D11).
 
 ## Repo Layout
@@ -10,9 +10,9 @@ packages/
   docme_core/    domain models, repositories, HTTP API client
   docme_ui/      Liquid Glass design system, theme, shared widgets
   patient_app/   mobile app (android + ios)      ← current build target
-  provider_app/  desktop app (windows + macos)   ← M7, not created yet
+  provider_app/  doctors' web app, installable on a desktop (web only)
 backend/         Django + DRF server: accounts, doctors, reviews, appointments,
-                 medicines, pharmacies, medical records
+                 medicines, pharmacies, medical records, doctors' calendars, Google Business
 ```
 
 `patient_app` and `provider_app` both depend on `docme_core` + `docme_ui`.
@@ -69,7 +69,8 @@ Highest-risk traps:
   requires Flutter ≥ 3.41.
 - iOS **cannot be compiled on this host** (no macOS/Xcode). Write and configure the
   iOS target; verify Android only.
-- Windows/macOS desktop unavailable (Visual Studio C++ workload not installed). M7.
+- `provider_app` is web only: the Visual Studio C++ workload for a Windows build is not
+  installed. Keep `liquid_glass_widgets` at the same version in every `pubspec.lock`.
 - `JAVA_HOME` is **not** set system-wide. Before any Gradle command:
   `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"` (OpenJDK 21.0.10).
 - Android build config is intentionally non-default: `compileSdk 37` (permission_handler),
@@ -84,7 +85,7 @@ deployment. The app reaches it through `docme_core`'s `ApiClient`.
 ```powershell
 .\build.ps1 server setup     # create backend/.venv, install, migrate
 .\build.ps1 server demo      # demo doctors and a demo patient
-.\build.ps1 server run       # http://127.0.0.1:8000, admin at /admin/
+.\build.ps1 server run       # http://127.0.0.1:8000, admin at /admin/, and the calendar sync
 .\build.ps1 server test      # checks and tests
 ```
 
@@ -99,7 +100,22 @@ deployment. The app reaches it through `docme_core`'s `ApiClient`.
   duration sent by the app.
 - The phone's location is never sent. The server returns clinic coordinates and the app
   works out the distance.
-- Clinics confirm appointments in the Django admin until the provider app exists.
+- `docs/provider-api.md` is the agreement between `provider_app` and the server. A change
+  goes into it, `docme_core` (`ProviderRepository`), the views and both fake servers.
+- Doctors confirm, move and cancel visits in `provider_app`; `backend/care/provider_views.py`.
+  Every query there starts from `own_provider(request)`, and another doctor's record
+  answers 404. The secretary uses the doctor's account.
+- Booking an office visit or a video call shares the patient's phone number with the clinic,
+  which calls to confirm. A home visit takes none. It is shown only while the visit is open.
+- Patients find a doctor only while `is_listed`: it turns on by itself with more than 5
+  Google reviews (`google_business/listing.py`), or in the admin.
+- Google's rules: never mix its rating or reviews with DocMe's, keep nothing over 30 days,
+  and patients see them only while `GOOGLE_REVIEWS_PUBLIC` is on.
+- Doctors' calendars (`backend/calendars/`): only the times of what is in them are stored.
+  What DocMe writes there and in the feed is the patient's name, the kind of visit and the
+  address of a home visit; never the problem, phone or service. DocMe decides when a visit
+  is. A calendar link is typed in by strangers: fetch it only through `links.fetch`.
+- `manage.py sync_calendars --watch` must run next to the server.
 - Medicines and the doses a patient logs are in `backend/medicines/`, and are kept out of
   the admin on purpose. The server never returns missed doses; `MedicineController` works
   them out.
@@ -116,14 +132,20 @@ deployment. The app reaches it through `docme_core`'s `ApiClient`.
   OpenStreetMap. They cannot be ordered from until `accepts_orders` is ticked in the admin;
   tick it only for a pharmacy that agreed. `/api/pharmacies/` takes no location.
 - Notifications: dose reminders are planned on the phone (`alerts.dart`, `device_alerts.dart`)
-  and repeat daily without a connection. News about orders is not a push: while an order is
-  open the phone asks the server every 15 minutes at most, through `workmanager`. Never plan
+  and repeat daily without a connection. News about orders and visits is not a push: while
+  one is open the phone asks the server every 15 minutes at most, through `workmanager`. Never plan
   a dose again that is already due; Android may still be about to show it.
 - Calendar: confirmed visits go into a calendar of DocMe's own on the phone
   (`phone_calendar.dart`, `device_calendar.dart`), never into the user's. An entry has the
   doctor and the place only; others may see that calendar, so never add the problem, the
   specialty or the service. Each visit is added once: what the user changed or deleted there
-  stays that way. The background check for orders asks about visits too while this is on.
+  stays that way, but the time follows the clinic. Entries have no reminders.
+- Visits on the phone: DocMe reminds itself, a day and an hour before (`alerts.dart`), and
+  tells when the clinic confirms, moves or cancels. The background check asks about visits
+  while one is coming and notifications are allowed or the calendar is on. A notification
+  has the doctor and the time only. Never tell the same news twice.
+  Plan them in UTC: Morocco moved to UTC+0 in September 2026, and phones and the
+  `timezone` package learn of such changes late. Keep `timezone` and `tzdata` up to date.
 - The medical file is in `backend/records/`: the patient's identity card (`MedicalFile`) and
   medical history (`HistoryEntry`), kept out of the admin on purpose. Nobody has checked the
   identity number, so never use it to find, open or share a file; a number in use answers
@@ -142,7 +164,7 @@ deployment. The app reaches it through `docme_core`'s `ApiClient`.
 
 ## Verification (required before considering anything done)
 
-Use the root task runner. This is a monorepo with three pubspecs, so `flutter`
+Use the root task runner. This is a monorepo with four pubspecs, so `flutter`
 must be invoked from inside a package directory, and Gradle needs `JAVA_HOME` set:
 
 ```powershell
@@ -152,6 +174,7 @@ must be invoked from inside a package directory, and Gradle needs `JAVA_HOME` se
 .\build.ps1 apk                  # release APK
 .\build.ps1 apk --debug          # debug APK
 .\build.ps1 run                  # launch on connected device
+.\build.ps1 web                  # the doctors' app, http://localhost:8080
 .\build.ps1 clean -Package patient_app
 ```
 

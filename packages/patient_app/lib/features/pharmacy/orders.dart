@@ -2,9 +2,8 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
 import '../../app/links.dart';
-import '../../app/not_available.dart';
+import '../../app/not_loaded.dart';
 import '../../data/order_controller.dart';
 
 /// Every order, each with a way to call the pharmacy or cancel.
@@ -18,6 +17,7 @@ Future<void> showOrders(BuildContext context, OrderController orders) =>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
+            if (!orders.isLoaded) NotLoaded(onRetry: orders.load),
             for (final order in orders.orders)
               OrderCard(
                 order: order,

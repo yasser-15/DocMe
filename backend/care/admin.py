@@ -23,10 +23,11 @@ class ServiceInline(admin.TabularInline):
 
 @admin.register(Provider)
 class ProviderAdmin(admin.ModelAdmin):
-    list_display = ["full_name", "specialty", "clinic", "city", "is_verified"]
-    list_filter = ["is_verified", "specialty", "city"]
+    list_display = ["full_name", "specialty", "clinic", "city", "is_verified", "is_listed"]
+    list_filter = ["is_listed", "is_verified", "specialty", "city"]
     list_select_related = ["specialty"]
-    search_fields = ["full_name", "clinic"]
+    search_fields = ["full_name", "clinic", "user__email"]
+    raw_id_fields = ["user"]
     inlines = [ServiceInline]
 
 
@@ -54,7 +55,7 @@ class AppointmentAdmin(admin.ModelAdmin):
     overlap check in booking.py.
     """
 
-    list_display = ["local_start", "provider", "patient", "service", "status"]
+    list_display = ["local_start", "provider", "patient", "patient_phone", "service", "status"]
     list_filter = ["status", "visit_mode", "starts_at", "provider"]
     list_select_related = ["provider", "patient", "service"]
     search_fields = ["patient__email", "patient__full_name", "provider__full_name"]
@@ -98,11 +99,19 @@ class AppointmentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Cancel appointments", permissions=["change"])
     def cancel(self, request, queryset):
-        self._move(request, queryset, Status.CANCELLED, status__in=Appointment.ACTIVE)
+        self._move(
+            request,
+            queryset,
+            Status.CANCELLED,
+            cancelled_by=Appointment.CancelledBy.CLINIC,
+            status__in=Appointment.ACTIVE,
+        )
 
-    def _move(self, request, queryset, new_status, **allowed):
+    def _move(self, request, queryset, new_status, cancelled_by="", **allowed):
         selected = queryset.count()
-        changed = queryset.filter(**allowed).update(status=new_status)
+        changed = queryset.filter(**allowed).update(
+            status=new_status, cancelled_by=cancelled_by
+        )
         self.message_user(
             request, f"{changed} of {selected} appointments are now {new_status.label.lower()}."
         )
@@ -110,7 +119,7 @@ class AppointmentAdmin(admin.ModelAdmin):
 
 @admin.register(Review)
 class ReviewAdmin(admin.ModelAdmin):
-    list_display = ["provider", "stars", "created_at"]
-    list_filter = ["stars", "provider"]
+    list_display = ["provider", "stars", "source", "created_at"]
+    list_filter = ["source", "stars", "provider"]
     list_select_related = ["provider"]
     raw_id_fields = ["appointment"]

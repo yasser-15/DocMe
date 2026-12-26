@@ -1,6 +1,7 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
+import '../../../app/not_loaded.dart';
 import '../../../data/medicine_controller.dart';
 import '../../medicines/dose_tile.dart';
 
@@ -11,7 +12,9 @@ Future<void> showDoseLog(BuildContext context, MedicineController medicines) {
     title: 'Today’s doses',
     builder: (context) => ListenableBuilder(
       listenable: medicines,
-      builder: (context, _) => medicines.today.isEmpty
+      builder: (context, _) => !medicines.isLoaded
+          ? NotLoaded(failure: medicines.failure, onRetry: medicines.load)
+          : medicines.today.isEmpty
           ? const EmptyState(
               icon: CupertinoIcons.capsule,
               title: 'No doses today',

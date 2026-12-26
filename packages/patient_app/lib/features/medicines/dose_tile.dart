@@ -1,8 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
-import '../../app/not_available.dart';
 import '../../data/medicine_controller.dart';
 
 /// One dose, with buttons to say what happened to it or to take that back.

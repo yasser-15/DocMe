@@ -1,6 +1,7 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -36,15 +37,20 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "corsheaders",
     "knox",
     "accounts",
+    "calendars",
     "care",
+    "connections",
+    "google_business",
     "medicines",
     "pharmacies",
     "records",
 ]
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -81,7 +87,10 @@ if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
     # starts, so two bookings run one after the other.
     DATABASES["default"]["OPTIONS"] = {"transaction_mode": "IMMEDIATE", "timeout": 20}
     # A file, because the in-memory test database cannot wait for a lock.
-    DATABASES["default"]["TEST"] = {"NAME": BASE_DIR / "test.sqlite3"}
+    # TEST_DATABASE lets two test runs work side by side.
+    DATABASES["default"]["TEST"] = {
+        "NAME": os.environ.get("TEST_DATABASE", BASE_DIR / "test.sqlite3")
+    }
 
 # Login throttling counts attempts in the cache, so every server process has to
 # share it. In production that is a database table: `manage.py createcachetable`.
@@ -94,6 +103,27 @@ else:
             "LOCATION": "django_cache",
         }
     }
+
+# The web app for doctors. It is on another origin than this server, and signs in
+# with a token and not a cookie, so other sites gain nothing from CORS.
+PROVIDER_APP_URL = os.environ.get("PROVIDER_APP_URL", "http://localhost:8080/")
+CORS_ALLOWED_ORIGINS = ["{0.scheme}://{0.netloc}".format(urlsplit(PROVIDER_APP_URL))]
+CORS_URLS_REGEX = r"^/api/"
+if DEBUG:
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1):\d+$"]
+
+# From registering DocMe with Google and Microsoft. Without them the doctor is told
+# that the connection is not set up yet. The redirect address is PROVIDER_APP_URL.
+OAUTH_CLIENTS = {
+    "google": (os.environ.get("GOOGLE_CLIENT_ID", ""), os.environ.get("GOOGLE_CLIENT_SECRET", "")),
+    "microsoft": (
+        os.environ.get("MICROSOFT_CLIENT_ID", ""),
+        os.environ.get("MICROSOFT_CLIENT_SECRET", ""),
+    ),
+}
+# Whether patients see reviews and ratings that come from Google. Its terms do not
+# clearly allow that, so ask Google before turning it on. Doctors always see their own.
+GOOGLE_REVIEWS_PUBLIC = env_flag("GOOGLE_REVIEWS_PUBLIC")
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -127,6 +157,8 @@ REST_KNOX = {
     "AUTH_HEADER_PREFIX": "Bearer",
     "TOKEN_TTL": timedelta(days=int(os.environ.get("TOKEN_TTL_DAYS", "30"))),
 }
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"

@@ -1,7 +1,15 @@
+import 'dart:async';
+
 import 'package:docme_core/docme_core.dart';
 import 'package:flutter/foundation.dart';
 
-/// The signed-in user's upcoming appointments.
+/// Requested or confirmed, and not over yet, soonest first.
+List<Appointment> upcomingVisits(List<Appointment> visits, DateTime now) => [
+  for (final visit in visits)
+    if (visit.status.isActive && visit.endsAt!.isAfter(now)) visit,
+]..sort((a, b) => a.startsAt!.compareTo(b.startsAt!));
+
+/// The signed-in user's appointments.
 class AppointmentController extends ChangeNotifier {
   AppointmentController(
     this._repository,
@@ -13,28 +21,52 @@ class AppointmentController extends ChangeNotifier {
   final AuthSession _session;
   final DateTime Function() _clock;
 
-  List<Appointment>? _appointments;
+  List<Appointment>? _visits;
   DocMeFailure? _failure;
+
+  /// Counts loads and changes, so that a slower load cannot undo a later one.
+  int _turn = 0;
+  int _shownTurn = 0;
   bool _disposed = false;
 
   DateTime get now => _clock();
 
-  bool get isLoaded => _appointments != null;
+  bool get isLoaded => _visits != null;
 
   /// Why the last load failed, if it did.
   DocMeFailure? get failure => _failure;
 
-  /// Appointments that have not finished, soonest first.
-  List<Appointment> get upcoming =>
-      [...?_appointments?.where((a) => a.endsAt!.isAfter(now))]
-        ..sort((a, b) => a.startsAt!.compareTo(b.startsAt!));
+  /// Every one there is, also those that are over or cancelled. Null until
+  /// loaded.
+  List<Appointment>? get visits => _visits;
+
+  /// When the server was asked for [visits].
+  DateTime get asked => _asked;
+  late DateTime _asked = now;
+
+  List<Appointment> get upcoming => upcomingVisits(_visits ?? const [], now);
+
+  /// Those the clinic cancelled, until their time has passed.
+  List<Appointment> get cancelled => [
+    for (final visit in _visits ?? const <Appointment>[])
+      if (visit.status == AppointmentStatus.cancelled &&
+          visit.cancelledByClinic &&
+          visit.endsAt!.isAfter(now))
+        visit,
+  ]..sort((a, b) => a.startsAt!.compareTo(b.startsAt!));
 
   Future<void> load() async {
-    final result = await _repository.list(_session, upcoming: true);
-    if (_disposed) return;
+    final turn = ++_turn;
+    final asked = now;
+    // With the cancelled ones, or a visit the clinic cancelled would be gone
+    // without a word.
+    final result = await _repository.list(_session);
+    if (_disposed || turn < _shownTurn) return;
+    _shownTurn = turn;
     switch (result) {
       case Ok(:final value):
-        _appointments = value;
+        _visits = value;
+        _asked = asked;
         _failure = null;
       case Err(:final failure):
         // Keeps showing what was loaded before.
@@ -48,6 +80,7 @@ class AppointmentController extends ChangeNotifier {
     DateTime start, {
     required String reason,
     String? address,
+    String? phone,
   }) async => _apply(
     await _repository.request(
       _session,
@@ -55,6 +88,7 @@ class AppointmentController extends ChangeNotifier {
       startsAt: start,
       reason: reason,
       address: address,
+      phone: phone,
     ),
   );
 
@@ -65,11 +99,11 @@ class AppointmentController extends ChangeNotifier {
     if (_disposed) return result;
     switch (result) {
       case Ok(value: final changed):
-        _appointments = [
-          ...?_appointments?.where((a) => a.id != changed.id),
-          if (changed.status.isActive) changed,
-        ];
+        _shownTurn = ++_turn;
+        _visits = [...?_visits?.where((a) => a.id != changed.id), changed];
         notifyListeners();
+        // The rest of the list may be out of date.
+        unawaited(load());
       case Err():
         // The server may have done it even though the answer was lost, or know
         // something this list does not.

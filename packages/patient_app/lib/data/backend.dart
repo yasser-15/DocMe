@@ -51,7 +51,8 @@ class Backend {
     this.photos,
     this.alerts,
     this.calendar,
-  ) : auth = AuthRepository(api: api, store: store),
+  ) : resolve = api.resolve,
+      auth = AuthRepository(api: api, store: store),
       discovery = DiscoveryRepository(api: api),
       appointments = AppointmentRepository(api: api),
       medicines = MedicineRepository(api: api),
@@ -59,6 +60,8 @@ class Backend {
       profiles = ProfileRepository(api: api),
       records = RecordRepository(api: api);
 
+  /// The full address of a path the server sent.
+  final Uri Function(String path) resolve;
   final AuthRepository auth;
   final DiscoveryRepository discovery;
   final AppointmentRepository appointments;
@@ -147,6 +150,9 @@ class Account {
 
   Future<Result<List<Pharmacy>>> pharmacies() =>
       _backend.pharmacies.pharmacies(_session);
+
+  String photoUrl(ProviderPhoto photo) =>
+      _backend.resolve(photo.path).toString();
 
   /// True when the device was found.
   Future<bool> findLocation({required bool ask}) async {

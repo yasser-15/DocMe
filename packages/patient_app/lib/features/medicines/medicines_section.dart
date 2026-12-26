@@ -2,7 +2,6 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
 import '../../data/days.dart';
 import '../../data/medicine_controller.dart';
 import '../../data/photo_reader.dart';

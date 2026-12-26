@@ -8,6 +8,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from care.models import OpeningTime, Provider, Service, Specialty, VisitMode
+from connections.models import Connection
+from google_business.models import GoogleClinic
 from records.models import MedicalFile
 
 PASSWORD = "correct-horse-battery"
@@ -29,6 +31,12 @@ def make_user(email="ann@example.com", **fields):
     return User.objects.create_user(email, PASSWORD, **fields)
 
 
+def make_doctor(email="doctor@example.com", **fields):
+    """A provider profile together with the account that manages it."""
+    user = make_user(email, role=User.Role.PROVIDER, full_name="Dr. One")
+    return make_provider(user=user, **fields)
+
+
 def client_for(user):
     _, token = AuthToken.objects.create(user)
     client = APIClient()
@@ -43,7 +51,7 @@ def make_provider(full_name="Dr. One", specialty="Cardiology", **fields):
     return Provider.objects.create(
         full_name=full_name,
         specialty=specialty,
-        **{"clinic": "Test Clinic", "timezone": "Africa/Kampala", **fields},
+        **{"clinic": "Test Clinic", "timezone": "Africa/Kampala", "is_listed": True, **fields},
     )
 
 
@@ -80,6 +88,27 @@ def add_appointment(service, patient, starts_at, **fields):
             "visit_mode": service.visit_mode,
             "price": service.price,
             "currency": service.currency,
+            **fields,
+        },
+    )
+
+
+def add_google_clinic(provider, **fields):
+    """What was imported from Google. Needs a doctor with an account, and adds one."""
+    if provider.user is None:
+        provider.user = make_user(f"{provider.pk}@example.com", role=User.Role.PROVIDER)
+        provider.save(update_fields=["user"])
+    connection = Connection.objects.create(
+        user=provider.user, service="google_business", expires_at=MONDAY
+    )
+    return GoogleClinic.objects.create(
+        provider=provider,
+        connection=connection,
+        **{
+            "location": "accounts/1/locations/1",
+            "name": "Clinic",
+            "imported_at": MONDAY,
+            "checked_at": MONDAY,
             **fields,
         },
     )

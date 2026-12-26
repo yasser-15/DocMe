@@ -2,7 +2,6 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
-import 'package:patient_app/app/formats.dart';
 import 'package:patient_app/data/health_controller.dart';
 import 'package:patient_app/data/health_source.dart';
 import 'package:patient_app/features/health/day_chart.dart';

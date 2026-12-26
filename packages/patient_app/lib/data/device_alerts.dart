@@ -13,6 +13,7 @@ import 'package:workmanager/workmanager.dart';
 import 'alert_controller.dart';
 import 'alerts.dart';
 import 'app_settings.dart';
+import 'appointment_controller.dart';
 import 'backend.dart';
 import 'phone_calendar.dart';
 import 'session_store.dart';
@@ -21,8 +22,8 @@ import 'session_store.dart';
 const _orderCheck = 'com.docme.patientApp.orders';
 
 /// Reminders are planned on the phone, so they need no connection. News about
-/// orders comes from asking the server now and then, because a real push needs
-/// a Firebase and an Apple account.
+/// orders and visits comes from asking the server now and then, because a real
+/// push needs a Firebase and an Apple account.
 class DeviceAlerts implements Alerts {
   static const _doses = NotificationDetails(
     android: AndroidNotificationDetails(
@@ -40,6 +41,17 @@ class DeviceAlerts implements Alerts {
       'orders',
       'Pharmacy orders',
       channelDescription: 'When a pharmacy answers an order',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+    iOS: DarwinNotificationDetails(),
+  );
+
+  static const _visits = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'visits',
+      'Appointments',
+      channelDescription: 'When a clinic answers, and before a visit',
       importance: Importance.high,
       priority: Priority.high,
     ),
@@ -76,11 +88,28 @@ class DeviceAlerts implements Alerts {
           requestSoundPermission: false,
         ),
       ),
-      onDidReceiveNotificationResponse: (response) {
-        final topic = AlertTopic.values.asNameMap()[response.payload];
-        if (topic != null) _onOpen?.call(topic);
-      },
+      onDidReceiveNotificationResponse: _open,
     );
+  }
+
+  void _open(NotificationResponse? response) {
+    final topic = AlertTopic.values.asNameMap()[response?.payload];
+    if (topic != null) _onOpen?.call(topic);
+  }
+
+  /// The tap that started the app is not reported like the others.
+  late final Future<void> _openLaunch = () async {
+    if (!_isSupported) return;
+    await _ready;
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp ?? false) {
+      _open(launch!.notificationResponse);
+    }
+  }();
+
+  Future<void> _findZone() async {
+    final zone = await FlutterTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(zone.identifier));
   }
 
   /// One at a time, so that signing out cannot be followed by the rest of a
@@ -92,7 +121,10 @@ class DeviceAlerts implements Alerts {
   }
 
   @override
-  set onOpen(void Function(AlertTopic topic)? callback) => _onOpen = callback;
+  set onOpen(void Function(AlertTopic topic)? callback) {
+    _onOpen = callback;
+    if (callback != null) unawaited(_openLaunch);
+  }
 
   @override
   Future<AlertAccess> access() async {
@@ -110,6 +142,10 @@ class DeviceAlerts implements Alerts {
 
   Future<bool> _canBeExact() async =>
       await _android?.canScheduleExactNotifications() ?? false;
+
+  Future<AndroidScheduleMode> _mode() async => _isAndroid && await _canBeExact()
+      ? AndroidScheduleMode.exactAllowWhileIdle
+      : AndroidScheduleMode.inexactAllowWhileIdle;
 
   @override
   Future<bool> request() async {
@@ -137,16 +173,13 @@ class DeviceAlerts implements Alerts {
   Future<void> remind(List<Reminder> reminders) => _inTurn(() async {
     if (!_isSupported) return;
     await _ready;
-    final zone = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(zone.identifier));
-    final mode = _isAndroid && await _canBeExact()
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
+    await _findZone();
+    final mode = await _mode();
 
     final wanted = {for (final reminder in reminders) reminder.id};
     final planned = {
       for (final request in await _plugin.pendingNotificationRequests())
-        request.id,
+        if (request.payload != AlertTopic.visit.name) request.id,
     };
     for (final id in planned.difference(wanted)) {
       await _plugin.cancel(id: id);
@@ -178,8 +211,7 @@ class DeviceAlerts implements Alerts {
     // iPhones ignore the date of a reminder that repeats, and would ask again
     // today about a dose taken early. Those are planned for tomorrow only, and
     // repeat again after the app was opened next.
-    final skipsToday =
-        time.difference(tz.TZDateTime.now(tz.local)) > const Duration(days: 1);
+    final skipsToday = at.difference(DateTime.now()) > const Duration(days: 1);
     return _plugin.zonedSchedule(
       id: reminder.id,
       title: reminder.title,
@@ -195,19 +227,63 @@ class DeviceAlerts implements Alerts {
   }
 
   @override
+  Future<void> remindVisits(List<VisitReminder> reminders) => _inTurn(() async {
+    if (!_isSupported) return;
+    await _ready;
+    final mode = await _mode();
+    final wanted = {for (final reminder in reminders) reminder.id};
+    for (final request in await _plugin.pendingNotificationRequests()) {
+      if (request.payload == AlertTopic.visit.name &&
+          !wanted.contains(request.id)) {
+        await _plugin.cancel(id: request.id);
+      }
+    }
+    for (final reminder in reminders) {
+      // Android may still be about to show it, and there is nothing to plan.
+      if (!reminder.at.isAfter(DateTime.now())) continue;
+      await _plugin.zonedSchedule(
+        id: reminder.id,
+        title: reminder.title,
+        body: reminder.body,
+        // A moment, not a time of day. Countries change their clocks, and the
+        // app and the phone do not learn of it on the same day.
+        scheduledDate: tz.TZDateTime.from(reminder.at, tz.UTC),
+        notificationDetails: _visits,
+        androidScheduleMode: mode,
+        payload: AlertTopic.visit.name,
+      );
+    }
+  });
+
+  @override
   Future<void> showOrder({
     required int id,
     required String title,
     required String body,
-  }) async {
+  }) => _show(id, title, body, _orders, AlertTopic.order);
+
+  @override
+  Future<void> showVisit({
+    required int id,
+    required String title,
+    required String body,
+  }) => _show(id, title, body, _visits, AlertTopic.visit);
+
+  Future<void> _show(
+    int id,
+    String title,
+    String body,
+    NotificationDetails details,
+    AlertTopic topic,
+  ) async {
     if (!_isSupported) return;
     await _ready;
     await _plugin.show(
       id: id,
       title: title,
       body: body,
-      notificationDetails: _orders,
-      payload: AlertTopic.order.name,
+      notificationDetails: details,
+      payload: topic.name,
     );
   }
 
@@ -247,8 +323,9 @@ void backgroundMain() => Workmanager().executeTask((_, _) async {
   return true;
 });
 
-/// Asks the server about the orders, and about the visits when they go into the
-/// calendar. Stops doing so once there is nothing to wait for.
+/// Asks the server about the orders, and about the visits when the user can be
+/// told or they go into the calendar. Stops doing so once there is nothing to
+/// wait for.
 @visibleForTesting
 Future<void> checkServer(
   Backend backend,
@@ -260,19 +337,30 @@ Future<void> checkServer(
   // Null when the server could not be reached.
   final orders = (await backend.pharmacies.orders(session)).valueOrNull;
   if (orders != null) await announceOrders(backend.alerts, settings, orders);
-  final visits = settings.calendarOn == true
-      ? (await backend.appointments.list(session, upcoming: true)).valueOrNull
+  now ??= DateTime.now();
+  final follows =
+      settings.calendarOn == true || (await backend.alerts.access()).isAllowed;
+  final visits = follows
+      ? (await backend.appointments.list(session)).valueOrNull
       : const <Appointment>[];
-  if (visits != null) {
-    await syncCalendar(
-      backend.calendar,
+  if (follows &&
+      visits != null &&
+      await isNewest(settings, asked: now, now: now)) {
+    await announceVisits(
+      backend.alerts,
       settings,
       visits,
-      now ?? DateTime.now(),
+      asked: now,
+      now: now,
     );
+    await backend.alerts.remindVisits(
+      visitRemindersFor(visits, now, use24Hour: settings.use24Hour),
+    );
+    await syncCalendar(backend.calendar, settings, visits, now);
   }
   if (orders == null || visits == null) return;
-  if (visits.isEmpty && !orders.any((order) => order.status.isOpen)) {
+  if (upcomingVisits(visits, now).isEmpty &&
+      !orders.any((order) => order.status.isOpen)) {
     await backend.alerts.watch(false);
   }
 }

@@ -1,8 +1,6 @@
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/select_chip.dart';
-import '../../app/text_field.dart';
 import '../../data/problems.dart';
 
 /// Asks what the visit is for. Calls [onChanged] with the text for the clinic,

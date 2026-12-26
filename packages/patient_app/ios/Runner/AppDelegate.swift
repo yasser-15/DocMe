@@ -10,7 +10,7 @@ import workmanager_apple
   ) -> Bool {
     // Shows notifications while the app is open, and reports taps on them.
     UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
-    // Asks the server about open orders. Has to be registered before this
+    // Asks the server about open orders and visits. Has to be registered before this
     // method returns. The name is also in Info.plist and device_alerts.dart.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)

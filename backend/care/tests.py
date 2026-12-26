@@ -17,17 +17,19 @@ from docme.testing import (
     MONDAY,
     CleanCacheMixin,
     add_appointment,
+    add_google_clinic,
     add_medical_file,
     client_for,
     fast_passwords,
     freeze,
     iso,
+    make_doctor,
     make_provider,
     make_service,
     make_user,
 )
 
-from .management.commands.seed_demo import DEMO_EMAIL, DEMO_PASSWORD
+from .management.commands.seed_demo import DEMO_DOCTOR_EMAIL, DEMO_EMAIL, DEMO_PASSWORD
 from .models import Appointment, OpeningTime, Provider, Review, Service, Specialty, VisitMode
 
 Status = Appointment.Status
@@ -60,7 +62,13 @@ class FrozenTestCase(TestCase):
             starts_at = iso(starts_at)
         return (client or self.client).post(
             "/api/appointments/",
-            {"service_id": service.pk, "starts_at": starts_at, "reason": "Headache", **fields},
+            {
+                "service_id": service.pk,
+                "starts_at": starts_at,
+                "reason": "Headache",
+                "phone": "+256 700 000 000",
+                **fields,
+            },
         )
 
 
@@ -93,7 +101,10 @@ class ProviderListTests(FrozenTestCase):
             region="Central",
             latitude=0.33,
             longitude=32.57,
+            phone="+256 414 000000",
+            address="1 Hill Road",
         )
+        photo = provider.photos.create(jpeg=b"x")
         openings = [(3, time(9)), (1, time(9)), (1, time(10))]
         dear = make_service(provider, openings, name="Dear", price="120", currency="EUR")
         cheap = make_service(provider, [], name="Cheap", price="60", visit_mode="video")
@@ -116,12 +127,23 @@ class ProviderListTests(FrozenTestCase):
                         "years_experience": 3,
                         "languages": ["English"],
                         "is_verified": True,
+                        "phone": "+256 414 000000",
+                        "address": "1 Hill Road",
                         "city": "Kampala",
                         "region": "Central",
                         "latitude": 0.33,
                         "longitude": 32.57,
+                        "photos": [
+                            {
+                                "id": str(photo.pk),
+                                "path": f"/api/photos/{photo.pk}/",
+                                "source": "upload",
+                            }
+                        ],
                         "average_rating": 4.7,
                         "review_count": 3,
+                        "google_rating": None,
+                        "google_review_count": 0,
                         "from_price": "60.00",
                         "currency": "USD",
                         "services": [
@@ -170,6 +192,38 @@ class ProviderListTests(FrozenTestCase):
         make_service(make_provider("Draft"), is_published=False)
         self.assertEqual(self.names(), [])
 
+    def test_left_out_until_listed(self):
+        provider = make_provider(is_listed=False)
+        service = make_service(provider)
+        provider.reviews.create(stars=5, review="Text")
+        self.assertEqual(self.names(), [])
+        for url in ("reviews/", f"slots/?service={service.pk}"):
+            response = self.client.get(f"/api/providers/{provider.pk}/{url}")
+            self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.book(service, NOON).status_code, 404)
+        Provider.objects.update(is_listed=True)
+        self.assertEqual(self.names(), ["Dr. One"])
+        self.assertEqual(self.book(service, NOON).status_code, 201)
+
+    def test_google_reviews_never_count_in_the_rating_or_the_order(self):
+        google_star = make_provider("Google star")
+        ours = make_provider("Ours")
+        for provider in (google_star, ours):
+            make_service(provider)
+        ours.reviews.create(stars=4)
+        google_star.reviews.create(stars=3)
+        for number in range(3):
+            google_star.reviews.create(stars=5, source="google", external_id=f"g{number}")
+        add_google_clinic(google_star, review_count=40, average_rating=4.9)
+
+        for public, google in ((False, (None, 0)), (True, (4.9, 40))):
+            with self.subTest(public=public), override_settings(GOOGLE_REVIEWS_PUBLIC=public):
+                first, second = self.client.get("/api/providers/").json()["results"]
+                self.assertEqual(first["full_name"], "Ours")
+                self.assertEqual((first["google_rating"], first["google_review_count"]), (None, 0))
+                self.assertEqual((second["average_rating"], second["review_count"]), (3.0, 1))
+                self.assertEqual((second["google_rating"], second["google_review_count"]), google)
+
     def test_search_and_category(self):
         make_service(make_provider("Dr. Osei", clinic="Hill Clinic"))
         make_service(make_provider("Dr. Menon", "Dermatology", clinic="Skin Centre"))
@@ -189,15 +243,17 @@ class ProviderListTests(FrozenTestCase):
 
     def test_at_most_50_and_the_same_number_of_queries_for_any_length(self):
         make_service(make_provider("First"))
-        # Two for the token, then providers, services and opening times.
-        with self.assertNumQueries(5):
+        # Two for the token, then providers, photos, services and opening times.
+        with self.assertNumQueries(6):
             self.assertEqual(len(self.names()), 1)
         for number in range(50):
             provider = make_provider(f"Dr. {number:02}")
             make_service(provider)
             make_service(provider)
             provider.reviews.create(stars=3)
-        with self.assertNumQueries(5):
+            provider.photos.create(jpeg=b"x")
+            add_google_clinic(provider)
+        with override_settings(GOOGLE_REVIEWS_PUBLIC=True), self.assertNumQueries(6):
             self.assertEqual(len(self.names()), 50)
 
 
@@ -226,10 +282,28 @@ class ReviewListTests(FrozenTestCase):
                 "provider_id": str(provider.pk),
                 "stars": 4,
                 "review": "Newest",
+                "author_name": "",
+                "source": "docme",
                 "created_at": iso(MONDAY),
             },
         )
         self.assertEqual(rows[1]["review"], "Text 21")
+
+    def test_google_reviews_only_when_they_are_public(self):
+        provider = make_provider()
+        provider.reviews.create(stars=5, review="Ours", author_name="Ann Example")
+        provider.reviews.create(
+            stars=2, review="Theirs", source="google", author_name="G. User", external_id="g1"
+        )
+        for public, expected in (
+            (False, {("Ours", "", "docme")}),
+            (True, {("Ours", "", "docme"), ("Theirs", "G. User", "google")}),
+        ):
+            with self.subTest(public=public), override_settings(GOOGLE_REVIEWS_PUBLIC=public):
+                rows = self.client.get(f"/api/providers/{provider.pk}/reviews/").json()["results"]
+                self.assertEqual(
+                    {(row["review"], row["author_name"], row["source"]) for row in rows}, expected
+                )
 
     def test_unknown_provider_is_a_404(self):
         response = self.client.get(f"/api/providers/{self.ann.pk}/reviews/")
@@ -377,8 +451,57 @@ class BookingTests(FrozenTestCase):
                 "price": "60.00",
                 "currency": "USD",
                 "created_at": iso(appointment.created_at),
+                "cancelled_by": "",
+                "clinic_note": "",
             },
         )
+
+    def test_the_clinic_gets_a_phone_number(self):
+        for mode in (VisitMode.IN_PERSON, VisitMode.VIDEO):
+            Service.objects.update(visit_mode=mode)
+            for phone in ("", None, "  ", "12345", "call me", "+256 700 000 000 ext 12", "1" * 33):
+                with self.subTest(mode=mode, phone=phone):
+                    response = self.book(self.service, NOON, phone=phone)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(
+                        response.json(), {"phone": ["Enter a phone number the clinic can call."]}
+                    )
+        response = self.client.post(
+            "/api/appointments/",
+            {"service_id": self.service.pk, "starts_at": iso(NOON), "reason": "Headache"},
+        )
+        self.assertEqual((response.status_code, list(response.json())), (400, ["phone"]))
+        self.ann.refresh_from_db()
+        self.assertEqual(self.ann.phone, "")
+
+        response = self.book(self.service, NOON, phone=" (0700) 123-456.7 ")
+        self.assertEqual(response.status_code, 201)
+        self.ann.refresh_from_db()
+        self.assertEqual(Appointment.objects.get().patient_phone, "(0700) 123-456.7")
+        self.assertEqual(self.ann.phone, "(0700) 123-456.7")
+
+    def test_a_home_visit_takes_no_phone_number(self):
+        User.objects.filter(pk=self.ann.pk).update(phone="+256 700 111 111")
+        home = make_service(self.provider, visit_mode=VisitMode.HOME_VISIT)
+        for weeks, phone in enumerate(("+256 700 222 222", "", None, "nonsense")):
+            with self.subTest(phone=phone):
+                response = self.book(
+                    home, NOON + weeks * WEEK, address="12 Hill Road", phone=phone
+                )
+                self.assertEqual(response.status_code, 201)
+        self.assertEqual(set(Appointment.objects.values_list("patient_phone", flat=True)), {""})
+        self.ann.refresh_from_db()
+        self.assertEqual(self.ann.phone, "+256 700 111 111")
+
+    def test_a_refused_booking_changes_no_phone_number(self):
+        self.assertEqual(self.book(self.service, NOON + timedelta(minutes=1)).status_code, 409)
+        self.ann.refresh_from_db()
+        self.assertEqual(self.ann.phone, "")
+
+    def test_a_doctor_can_book_as_a_patient(self):
+        doctor = make_doctor("other@example.com")
+        response = self.book(self.service, NOON, client_for(doctor.user))
+        self.assertEqual(response.status_code, 201)
 
     def test_every_offered_time_can_be_booked(self):
         starts = self.slots(self.service, days=60)
@@ -453,7 +576,12 @@ class BookingTests(FrozenTestCase):
         self.assertEqual(response.json()["address"], "12 Hill Road")
 
     def test_bad_input_is_a_400(self):
-        good = {"service_id": str(self.service.pk), "starts_at": iso(NOON), "reason": "Headache"}
+        good = {
+            "service_id": str(self.service.pk),
+            "starts_at": iso(NOON),
+            "reason": "Headache",
+            "phone": "+256 700 000 000",
+        }
         for field, value in (
             ("starts_at", "2027-01-04T09:00:00"),
             ("starts_at", "2027-01-04"),
@@ -469,6 +597,8 @@ class BookingTests(FrozenTestCase):
             ("reason", "x" * 1001),
             ("reason", "a\x00"),
             ("address", "x" * 501),
+            ("phone", "a\x00"),
+            ("phone", ["+256 700 000 000"]),
         ):
             with self.subTest(field=field, value=value):
                 response = self.client.post("/api/appointments/", {**good, field: value})
@@ -555,6 +685,13 @@ class AppointmentListAndCancelTests(FrozenTestCase):
         response = self.client.get("/api/appointments/", {"upcoming": "maybe"})
         self.assertEqual(response.status_code, 400)
 
+    def test_a_doctor_who_is_no_longer_listed_stays_with_the_appointment(self):
+        appointment = add_appointment(self.service, self.ann, NOON, clinic_note="Come early")
+        Provider.objects.update(is_listed=False)
+        [row] = self.client.get("/api/appointments/?upcoming=true").json()["results"]
+        self.assertEqual((row["provider_name"], row["clinic_note"]), ("Dr. One", "Come early"))
+        self.assertEqual(self.cancel(appointment).status_code, 200)
+
     def test_list_uses_the_same_number_of_queries_for_any_length(self):
         for number in range(3):
             add_appointment(self.service, self.ann, NOON + number * WEEK)
@@ -568,6 +705,7 @@ class AppointmentListAndCancelTests(FrozenTestCase):
         response = self.cancel(appointment)
         self.assertEqual(response.status_code, 200)
         self.assertEqual((response.json()["id"], response.json()["status"]), (appointment_id, "cancelled"))
+        self.assertEqual(response.json()["cancelled_by"], "patient")
         self.assertIn(iso(NOON), self.slots(self.service, self.bob_client))
         self.assertEqual(self.book(self.service, NOON, self.bob_client).status_code, 201)
 
@@ -617,7 +755,12 @@ class SimultaneousBookingTests(CleanCacheMixin, TransactionTestCase):
                 barrier.wait()
                 response = client.post(
                     "/api/appointments/",
-                    {"service_id": service.pk, "starts_at": iso(starts_at), "reason": "Headache"},
+                    {
+                        "service_id": service.pk,
+                        "starts_at": iso(starts_at),
+                        "reason": "Headache",
+                        "phone": "+256 700 000 000",
+                    },
                 )
                 answers.append(response.status_code)
             except Exception as error:
@@ -746,6 +889,8 @@ class AdminTests(TestCase):
         self.assertEqual(self.act("complete", *three), ["confirmed", "completed", "cancelled"])
         self.assertEqual(self.act("mark_no_show", *three), ["confirmed", "completed", "cancelled"])
         self.assertEqual(self.act("cancel", *three), ["cancelled", "completed", "cancelled"])
+        # `cancelled` was not changed by the clinic, so it says nothing about who did it.
+        self.assertEqual([row.cancelled_by for row in three], ["clinic", "", ""])
 
     def test_view_permission_alone_cannot_confirm(self):
         appointment = add_appointment(self.service, self.patient, timezone.now() + WEEK)
@@ -758,7 +903,9 @@ class AdminTests(TestCase):
         self.assertEqual(appointment.status, "requested")
 
     def test_pages_open(self):
-        appointment = add_appointment(self.service, self.patient, NOON)
+        appointment = add_appointment(
+            self.service, self.patient, NOON, patient_phone="+256 700 123 456"
+        )
         self.service.provider.reviews.create(stars=5)
         for url in (
             "appointment/",
@@ -774,6 +921,7 @@ class AdminTests(TestCase):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(f"/admin/care/{url}").status_code, 200)
         self.assertContains(self.client.get("/admin/care/appointment/"), "Mon 04 Jan 2027, 12:00")
+        self.assertContains(self.client.get("/admin/care/appointment/"), "+256 700 123 456")
         self.assertEqual(self.client.get("/admin/care/appointment/add/").status_code, 403)
 
     def test_the_clinic_sees_the_problem_and_nothing_from_the_medical_file(self):
@@ -829,8 +977,8 @@ class SeedDemoTests(CleanCacheMixin, TestCase):
 
         call_command("seed_demo", stdout=StringIO())
         first = counts()
-        # 25 + 12 + 6 for Osei, 12 + 12 for Menon, 12 + 2 for Fischer.
-        self.assertEqual(first, [6, 3, 7, 81, 7, 1, 1])
+        # 25 + 12 + 6 for Osei, 12 + 12 for Menon, 12 + 2 for Fischer. A patient and a doctor.
+        self.assertEqual(first, [6, 3, 7, 81, 7, 2, 1])
         call_command("seed_demo", stdout=StringIO())
         self.assertEqual(counts(), first)
         self.assertFalse(User.objects.filter(is_staff=True).exists())
@@ -852,3 +1000,17 @@ class SeedDemoTests(CleanCacheMixin, TestCase):
             {row["full_name"]: row["from_price"] for row in providers},
             {"Dr. Amara Osei": "90.00", "Dr. Ravi Menon": "60.00", "Dr. Lena Fischer": "150.00"},
         )
+
+    @override_settings(DEBUG=True)
+    def test_the_demo_doctor_manages_the_first_one(self):
+        out = StringIO()
+        call_command("seed_demo", stdout=out)
+        for text in (DEMO_EMAIL, DEMO_DOCTOR_EMAIL, DEMO_PASSWORD):
+            self.assertIn(text, out.getvalue())
+        doctor = User.objects.get(email=DEMO_DOCTOR_EMAIL)
+        self.assertTrue(doctor.check_password(DEMO_PASSWORD))
+        client = client_for(doctor)
+        profile = client.get("/api/provider/").json()["profile"]
+        self.assertEqual(profile["full_name"], "Dr. Amara Osei")
+        [visit] = client.get("/api/provider/appointments/").json()["results"]
+        self.assertEqual(visit["patient_phone"], "+256 000 000 201")

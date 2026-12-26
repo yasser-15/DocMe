@@ -1,7 +1,7 @@
 # DocMe backend
 
-Django REST API for the DocMe apps, plus the admin site clinics use to manage
-their doctors and appointments, and pharmacies their orders. Commands are for
+Django REST API for the DocMe apps, plus the admin site for whoever runs DocMe, and for
+pharmacies to manage their orders. Commands are for
 Windows PowerShell, run from this folder.
 
 ## Set up
@@ -13,7 +13,7 @@ pip install -r requirements.txt
 
 $env:DEBUG = "1"             # needed in every new terminal
 python manage.py migrate
-python manage.py seed_demo   # optional demo doctors, pharmacies and patient; prints the sign-in
+python manage.py seed_demo   # optional demo doctors, pharmacies and patient; prints the sign-ins
 ```
 
 `DEBUG` is off by default, and without it the server refuses to start unless
@@ -24,7 +24,11 @@ file and run `migrate` again to start over.
 
 ```powershell
 python manage.py runserver 127.0.0.1:8000
+python manage.py sync_calendars --watch   # in a second terminal
 ```
+
+The second one keeps doctors' calendars and their reviews from Google up to date.
+`.\build.ps1 server run` starts both.
 
 The Android emulator reaches this at `http://10.0.2.2:8000`. Nothing else on the
 network can, which is what you want for health data.
@@ -46,10 +50,15 @@ python manage.py createsuperuser
 
 Sign in at `http://127.0.0.1:8000/admin/`.
 
-- **Doctors:** add a provider, then its services. A service's weekly opening
+- **Doctors:** they sign up and fill in everything themselves in the doctors' app. Patients
+  find one who has a published service and "patients can find them" ticked. That ticks
+  itself when their Google Business account shows more than 5 reviews, and you can tick or
+  untick it. Tick "is verified" once you checked who they are; a new name or specialty
+  unticks it. You can also add a provider by hand, then its services. A service's weekly opening
   times are on the service's own page, in the provider's time zone. Patients see
   a service once it is published.
-- **Appointments:** select them in the list and use an action: confirm, mark as
+- **Appointments:** the doctor or their secretary answers them in the doctors' app. Here,
+  select them in the list and use an action: confirm, mark as
   completed or no-show, cancel. They cannot be edited directly, because that
   would skip the double-booking check. Open one to read the problem the patient
   wants to be seen for ("reason"). Nothing from their medical file is shown.
@@ -96,12 +105,21 @@ data is © OpenStreetMap contributors (ODbL): the app has to say so where it sho
 | `POST /api/record/history/` | `kind` (condition, allergy, operation, vaccination), `title`; optional `notes`, `year` |
 | `DELETE /api/record/history/{id}/` | |
 
+## Doctors' app endpoints
+
+See [docs/provider-api.md](../docs/provider-api.md). How to register DocMe with Google and
+Microsoft: [docs/connect-google-microsoft.md](../docs/connect-google-microsoft.md).
+
 ## Code
 
 - `docme/` settings and URLs
 - `accounts/` users, sign-in, profile
 - `care/` doctors, times, appointments. `care/booking.py` decides which times are
-  open and makes the booking.
+  open and makes the booking; `care/provider_views.py` is what doctors do.
+- `connections/` signing in to a doctor's Google and Microsoft accounts. Tokens are
+  encrypted with a key made from `SECRET_KEY`.
+- `calendars/` busy times from doctors' calendars, and confirmed visits to them.
+- `google_business/` a doctor's clinic, photos and reviews from Google.
 - `medicines/` each patient's own medicines and the doses they log. Not in the admin
   site, because patients have not agreed to share them.
 - `pharmacies/` pharmacies, and medicine orders with a prescription photo.
@@ -124,6 +142,17 @@ python manage.py createcachetable   # holds the login limits
 python manage.py collectstatic --noinput
 python manage.py check --deploy
 ```
+
+Next to the web server, run one `python manage.py sync_calendars --watch`, restarted when
+it stops, with the same environment. It must run even when no doctor connected a calendar:
+it also deletes what came from Google after 29 days without an answer, and Google allows 30.
+
+- Give the web server a time-out of about 60 seconds: adding a calendar waits for others.
+- Allow outgoing HTTPS on port 443. Calendar links ignore proxy settings.
+- Keep `/api/calendar-feed/` out of access logs. The address is the secret.
+- Do not change `SECRET_KEY` without need: doctors then have to connect again.
+- `.\build.ps1 web build --dart-define=DOCME_API_BASE_URL=https://...` makes the doctors'
+  app; serve `packages/provider_app/build/web` over HTTPS at `PROVIDER_APP_URL`.
 
 `runserver` is for development only. Production needs a WSGI server pointed at
 `docme.wsgi`, and something to serve `staticfiles/` for the admin site. Neither is

@@ -3,12 +3,12 @@ import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../app/formats.dart';
 import '../../app/links.dart';
-import '../../app/not_available.dart';
 import '../../data/app_settings.dart';
 import '../../data/backend.dart';
 import '../../data/location.dart';
+import '../../app/location_problem.dart';
+import '../../app/distance.dart';
 
 /// Pharmacies, closest first once the user shares where they are. Distances are
 /// worked out on the phone.

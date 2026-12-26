@@ -221,6 +221,8 @@ class Appointment {
     this.endsAt,
     this.price,
     this.currency,
+    this.cancelledByClinic = false,
+    this.clinicNote = '',
   });
 
   final String id;
@@ -247,6 +249,10 @@ class Appointment {
   final DateTime? endsAt;
   final num? price;
   final String? currency;
+  final bool cancelledByClinic;
+
+  /// What the clinic wrote when it moved or cancelled the visit.
+  final String clinicNote;
 
   bool get isUpcoming {
     if (!status.isActive) return false;
@@ -305,6 +311,8 @@ class Appointment {
     endsAt: endsAt ?? this.endsAt,
     price: price ?? this.price,
     currency: currency ?? this.currency,
+    cancelledByClinic: cancelledByClinic,
+    clinicNote: clinicNote,
   );
 
   static Appointment fromRow(Map<String, dynamic> row) => Appointment(
@@ -327,6 +335,8 @@ class Appointment {
     endsAt: readDateTimeOrNull(row, 'ends_at'),
     price: readNumOrNull(row, 'price'),
     currency: row['currency'] as String?,
+    cancelledByClinic: row['cancelled_by'] == 'clinic',
+    clinicNote: row['clinic_note'] as String? ?? '',
   );
 }
 
@@ -426,6 +436,8 @@ class Rating {
     this.appointmentId,
     this.review,
     this.tags = const [],
+    this.authorName = '',
+    this.isFromGoogle = false,
   });
 
   final String id;
@@ -438,6 +450,10 @@ class Rating {
   final String? review;
   final List<String> tags;
 
+  /// Only on reviews from Google, which have to be shown with it.
+  final String authorName;
+  final bool isFromGoogle;
+
   static Rating fromRow(Map<String, dynamic> row) => Rating(
     id: readId(row, 'id'),
     appointmentId: readIdOrNull(row, 'appointment_id'),
@@ -446,6 +462,8 @@ class Rating {
     createdAt: readDateTime(row, 'created_at'),
     review: row['review'] as String?,
     tags: (row['tags'] as List?)?.cast<String>() ?? const <String>[],
+    authorName: row['author_name'] as String? ?? '',
+    isFromGoogle: row['source'] == 'google',
   );
 }
 

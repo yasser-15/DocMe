@@ -4,10 +4,9 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/not_available.dart';
-import '../../app/result_builder.dart';
 import '../../data/backend.dart';
 import 'provider_card.dart';
+import '../../app/location_problem.dart';
 
 /// Search and specialty filters over the providers on the server.
 class DiscoverScreen extends StatefulWidget {

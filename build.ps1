@@ -3,8 +3,8 @@
     DocMe monorepo task runner.
 
 .DESCRIPTION
-    This is a monorepo with three pubspecs and a Django server. `flutter build` /
-    `flutter run` only work from packages/patient_app, JAVA_HOME is not set
+    This is a monorepo with four pubspecs and a Django server. `flutter build` /
+    `flutter run` only work from inside an app's package, JAVA_HOME is not set
     system-wide, and the server has its own virtual environment. This script
     handles all three.
 
@@ -14,12 +14,16 @@
     .\build.ps1 apk --release       # explicit release
     .\build.ps1 apk --split-per-abi # smaller per-ABI APKs
     .\build.ps1 run                 # launch on the connected device
+    .\build.ps1 web                 # the doctors' app, http://localhost:8080
+    .\build.ps1 web build           # its files, in packages/provider_app/build/web
     .\build.ps1 check               # analyze + test the packages, then test the server
     .\build.ps1 check -Package docme_ui
     .\build.ps1 clean -Package patient_app
     .\build.ps1 server setup        # create backend/.venv, install, migrate
     .\build.ps1 server demo         # add demo doctors and a demo patient
-    .\build.ps1 server run          # http://127.0.0.1:8000, admin at /admin/
+    .\build.ps1 server run          # http://127.0.0.1:8000, admin at /admin/, and
+                                    # the calendar sync next to it
+    .\build.ps1 server sync         # the calendar sync alone
     .\build.ps1 server test         # Django checks and tests
 
 .NOTES
@@ -31,14 +35,16 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('apk', 'run', 'check', 'analyze', 'test', 'clean', 'server')]
+    [ValidateSet('apk', 'run', 'check', 'analyze', 'test', 'clean', 'server', 'web')]
     [string]$Task = 'check',
 
-    # Which part a task applies to. `apk` and `run` are patient_app only.
-    [ValidateSet('all', 'docme_core', 'docme_ui', 'patient_app', 'backend')]
+    # Which part a task applies to. `apk` and `run` are patient_app only, and `web`
+    # is provider_app only.
+    [ValidateSet('all', 'docme_core', 'docme_ui', 'patient_app', 'provider_app', 'backend')]
     [string]$Package = 'all',
 
-    # Forwarded to flutter verbatim. For `server`, the first one is the sub-command.
+    # Forwarded to flutter verbatim. For `server` and `web`, the first one is the
+    # sub-command.
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Rest
 )
@@ -52,7 +58,7 @@ $Backend = Join-Path $RepoRoot 'backend'
 $Python = Join-Path $Backend '.venv\Scripts\python.exe'
 
 # All pubspecs in the monorepo, in dependency order.
-$AllPackages = @('docme_core', 'docme_ui', 'patient_app')
+$AllPackages = @('docme_core', 'docme_ui', 'patient_app', 'provider_app')
 
 function Resolve-Targets {
     if ($Package -eq 'all') { return $AllPackages }
@@ -126,6 +132,25 @@ switch ($Task) {
         Invoke-Flutter "$RepoRoot\packages\patient_app" (@('run') + $Rest)
     }
 
+    'web' {
+        $dir = "$RepoRoot\packages\provider_app"
+        $action = if ($Rest) { $Rest[0] } else { 'run' }
+        $more = @($Rest | Select-Object -Skip 1)
+        # Everything the page needs comes from our own server, not from a CDN.
+        $build = @('build', 'web', '--no-web-resources-cdn')
+        switch ($action) {
+            'build' { Invoke-Flutter $dir ($build + $more) }
+            'run' {
+                # Not `flutter run`: that opens a throwaway browser that forgets the
+                # sign-in. A release build refuses plain http, so this is a profile one.
+                Invoke-Flutter $dir ($build + @('--profile') + $more)
+                Write-Host 'http://localhost:8080 - stop with Ctrl+C' -ForegroundColor Green
+                & $Python -m http.server 8080 --bind 127.0.0.1 --directory "$dir\build\web"
+            }
+            default { throw "Unknown web command '$action'. Use run or build." }
+        }
+    }
+
     'clean' {
         foreach ($p in (Resolve-Targets)) {
             Invoke-Flutter "$RepoRoot\packages\$p" @('clean')
@@ -193,10 +218,22 @@ switch ($Task) {
                 Invoke-Manage @('migrate')
             }
             'demo' { Invoke-Manage @('seed_demo') }
-            # 127.0.0.1 only: this is Django's development server.
-            'run'  { Invoke-Manage (@('runserver', '127.0.0.1:8000') + $more) }
+            'run' {
+                $env:DEBUG = '1'
+                $sync = Start-Process $Python 'manage.py sync_calendars --watch' `
+                    -WorkingDirectory $Backend -NoNewWindow -PassThru
+                try {
+                    # 127.0.0.1 only: this is Django's development server.
+                    Invoke-Manage (@('runserver', '127.0.0.1:8000') + $more)
+                }
+                finally {
+                    # With its children: python.exe in a .venv starts the real one.
+                    & taskkill /pid $sync.Id /t /f 2>$null | Out-Null
+                }
+            }
+            'sync' { Invoke-Manage @('sync_calendars', '--watch') }
             'test' { Test-Server }
-            default { throw "Unknown server command '$action'. Use setup, demo, run or test." }
+            default { throw "Unknown server command '$action'. Use setup, demo, run, sync or test." }
         }
     }
 }

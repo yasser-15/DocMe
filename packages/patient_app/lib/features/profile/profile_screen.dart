@@ -2,9 +2,6 @@ import 'package:docme_core/docme_core.dart';
 import 'package:docme_ui/docme_ui.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../app/formats.dart';
-import '../../app/not_available.dart';
-import '../../app/result_builder.dart';
 import '../../data/backend.dart';
 import '../../data/health_controller.dart';
 import '../health/health_section.dart';

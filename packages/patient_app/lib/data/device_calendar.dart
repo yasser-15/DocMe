@@ -69,8 +69,32 @@ class DevicePhoneCalendar implements PhoneCalendar {
     location: entry.place,
     startDate: entry.start.toLocal(),
     endDate: entry.end.toLocal(),
-    reminders: entry.reminders,
   );
+
+  @override
+  Future<void> move(String id, DateTime start, DateTime end) => _unlessGone(
+    () => _plugin.updateEvent(
+      instanceId: id,
+      startDate: start.toLocal(),
+      endDate: end.toLocal(),
+      // The user may have made it one, and the time would be lost.
+      isAllDay: false,
+    ),
+  );
+
+  @override
+  Future<void> removeReminders(String id) => _unlessGone(() async {
+    final reminders = (await _plugin.getEvent(id))?.reminders ?? const [];
+    final own = [
+      for (final before in reminders)
+        if (before.inMinutes != 24 * 60 && before.inMinutes != 60) before,
+    ];
+    if (own.length == reminders.length) return;
+    await _plugin.updateEvent(
+      instanceId: id,
+      reminders: own.isEmpty ? const Patch.clear() : Patch.set(own),
+    );
+  });
 
   @override
   Future<void> remove(String id) =>
@@ -89,11 +113,15 @@ class DevicePhoneCalendar implements PhoneCalendar {
     }
   }
 
-  Future<void> _unlessGone(Future<void> Function() delete) async {
+  /// Leaves an entry alone that the user deleted, or made into one that repeats.
+  Future<void> _unlessGone(Future<void> Function() change) async {
     try {
-      await delete();
+      await change();
     } on DeviceCalendarException catch (error) {
-      if (error.errorCode != DeviceCalendarError.notFound) rethrow;
+      if (error.errorCode != DeviceCalendarError.notFound &&
+          error.errorCode != DeviceCalendarError.invalidArguments) {
+        rethrow;
+      }
     }
   }
 

@@ -1,12 +1,27 @@
+import re
 from datetime import UTC
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
 from .booking import HORIZON_DAYS
-from .models import Appointment, Provider, Review, Service, Specialty, VisitMode
+from .models import (
+    Appointment,
+    Provider,
+    ProviderPhoto,
+    Review,
+    Service,
+    Specialty,
+    VisitMode,
+)
 
 NO_REASON = "Say what the problem is."
+NO_PHONE = "Enter a phone number the clinic can call."
+
+
+def is_phone(text):
+    return bool(re.fullmatch(r"[0-9 +().-]{6,32}", text)) and len(re.findall("[0-9]", text)) >= 6
 
 
 class SpecialtySerializer(serializers.ModelSerializer):
@@ -36,13 +51,32 @@ class ServiceSerializer(serializers.ModelSerializer):
         return sorted({opening.weekday for opening in service.opening_times.all()})
 
 
-class ProviderSerializer(serializers.ModelSerializer):
-    """Needs the annotations and `published_services` that ProviderListView adds."""
+class PhotoSerializer(serializers.ModelSerializer):
+    path = serializers.SerializerMethodField()
 
-    specialty_name = serializers.CharField(source="specialty.name")
-    specialty_slug = serializers.CharField(source="specialty.slug")
+    class Meta:
+        model = ProviderPhoto
+        fields = ["id", "path", "source"]
+
+    def get_path(self, photo):
+        return f"/api/photos/{photo.pk}/"
+
+
+def google_clinic(provider):
+    """What was imported from Google, or None. `with_details` already loaded it."""
+    return getattr(provider, "google_clinic", None)
+
+
+class ProviderSerializer(serializers.ModelSerializer):
+    """Needs what `with_details` adds, and the `published_services` of ProviderListView."""
+
+    specialty_name = serializers.CharField(source="specialty.name", read_only=True)
+    specialty_slug = serializers.CharField(source="specialty.slug", read_only=True)
+    photos = PhotoSerializer(many=True, read_only=True)
     average_rating = serializers.SerializerMethodField()
-    review_count = serializers.IntegerField()
+    review_count = serializers.IntegerField(read_only=True)
+    google_rating = serializers.SerializerMethodField()
+    google_review_count = serializers.SerializerMethodField()
     from_price = serializers.SerializerMethodField()
     currency = serializers.SerializerMethodField()
     services = ServiceSerializer(source="published_services", many=True)
@@ -59,12 +93,17 @@ class ProviderSerializer(serializers.ModelSerializer):
             "years_experience",
             "languages",
             "is_verified",
+            "phone",
+            "address",
             "city",
             "region",
             "latitude",
             "longitude",
+            "photos",
             "average_rating",
             "review_count",
+            "google_rating",
+            "google_review_count",
             "from_price",
             "currency",
             "services",
@@ -75,6 +114,17 @@ class ProviderSerializer(serializers.ModelSerializer):
             return None
         return round(provider.average_rating, 1)
 
+    def google(self, provider):
+        return google_clinic(provider) if settings.GOOGLE_REVIEWS_PUBLIC else None
+
+    def get_google_rating(self, provider):
+        clinic = self.google(provider)
+        return clinic.average_rating if clinic else None
+
+    def get_google_review_count(self, provider):
+        clinic = self.google(provider)
+        return clinic.review_count if clinic else 0
+
     # Services are ordered by price, so the first is the cheapest.
     def get_from_price(self, provider):
         return str(provider.published_services[0].price)
@@ -84,9 +134,15 @@ class ProviderSerializer(serializers.ModelSerializer):
 
 
 class ReviewSerializer(serializers.ModelSerializer):
+    author_name = serializers.SerializerMethodField()
+
     class Meta:
         model = Review
-        fields = ["id", "provider_id", "stars", "review", "created_at"]
+        fields = ["id", "provider_id", "stars", "review", "author_name", "source", "created_at"]
+
+    # A patient of DocMe is never named.
+    def get_author_name(self, review):
+        return review.author_name if review.source == Review.Source.GOOGLE else ""
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
@@ -115,6 +171,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
             "price",
             "currency",
             "created_at",
+            "cancelled_by",
+            "clinic_note",
         ]
 
 
@@ -153,6 +211,7 @@ class BookingSerializer(serializers.Serializer):
         error_messages={"required": NO_REASON, "blank": NO_REASON, "null": NO_REASON},
     )
     address = serializers.CharField(max_length=500, default="", allow_blank=True)
+    phone = serializers.CharField(default="", allow_blank=True, allow_null=True)
 
     def validate(self, data):
         service = Service.objects.filter(pk=data["service_id"], is_published=True).first()
@@ -161,6 +220,10 @@ class BookingSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {"address": ["Enter the address for the home visit."]}
                 )
+            data["phone"] = ""
         else:
             data["address"] = ""
+            # Without a service the answer is a 404, whatever the phone number.
+            if service and not is_phone(data["phone"] or ""):
+                raise serializers.ValidationError({"phone": [NO_PHONE]})
         return data
